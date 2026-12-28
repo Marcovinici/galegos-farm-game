@@ -1,0 +1,133 @@
+[gd_scene format=3 uid="uid://d3yrpkrbgqlga"]
+
+[ext_resource type="Script" uid="uid://s1xcdymcvkql" path="res://scripts/terrain_bootstrap.gd" id="1_jyhfs"]
+[ext_resource type="Script" uid="uid://cll64k13v8no4" path="res://scripts/environment_sky_loader.gd" id="2_tbgi4"]
+[ext_resource type="Script" uid="uid://botp0ie1f2qk2" path="res://scripts/player_controller.gd" id="3_player"]
+[ext_resource type="Script" uid="uid://x7bm6ve0st7y" path="res://scripts/fps_counter.gd" id="4_o6xl0"]
+[ext_resource type="Script" uid="uid://8dd2jb8677ow" path="res://scripts/touch_controls.gd" id="5_touch"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_eb6dy"]
+sky_top_color = Color(0.25, 0.3, 0.55, 1)
+sky_horizon_color = Color(1, 0.55, 0.3, 1)
+ground_bottom_color = Color(0.2, 0.12, 0.1, 1)
+ground_horizon_color = Color(0.85, 0.4, 0.25, 1)
+
+[sub_resource type="Sky" id="Sky_trceg"]
+sky_material = SubResource("ProceduralSkyMaterial_eb6dy")
+
+[sub_resource type="Environment" id="Environment_a8y0u"]
+background_mode = 2
+sky = SubResource("Sky_trceg")
+ambient_light_source = 3
+ambient_light_color = Color(1, 0.75, 0.55, 1)
+ambient_light_energy = 0.8
+tonemap_mode = 3
+fog_enabled = true
+fog_light_color = Color(0.84705883, 0.6627451, 0.48235294, 1)
+fog_sun_scatter = 0.25
+fog_density = 0.002
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.35
+height = 1.75
+
+[sub_resource type="Terrain3DMaterial" id="Terrain3DMaterial_tipki"]
+_shader_parameters = {
+&"bias_distance": null,
+&"blend_sharpness": null,
+&"depth_blur": null,
+&"distant_normal_scale": null,
+&"flat_terrain_normals": null,
+&"general_uniforms": null,
+&"ground_level": null,
+&"mipmap_bias": null,
+&"mipmaps": null,
+&"private": null,
+&"region_blend": null
+}
+show_checkered = true
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_85g3d"]
+transparency = 4
+cull_mode = 2
+vertex_color_use_as_albedo = true
+backlight_enabled = true
+backlight = Color(0.5, 0.5, 0.5, 1)
+distance_fade_mode = 1
+distance_fade_min_distance = 128.0
+distance_fade_max_distance = 96.0
+metadata/terrain3d_generated_material = true
+
+[sub_resource type="Terrain3DMeshAsset" id="Terrain3DMeshAsset_choun"]
+generated_type = 1
+height_offset = 0.5
+density = 10.0
+material_override = SubResource("StandardMaterial3D_85g3d")
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 96.0
+
+[sub_resource type="Terrain3DAssets" id="Terrain3DAssets_ya4ey"]
+mesh_list = Array[Terrain3DMeshAsset]([SubResource("Terrain3DMeshAsset_choun")])
+
+[node name="Main" type="Node3D" unique_id=821482052]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=407173873]
+environment = SubResource("Environment_a8y0u")
+script = ExtResource("2_tbgi4")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=998521239]
+transform = Transform3D(0.65998316, -0.17858133, 0.72974724, 0, 0.971338, 0.23770262, -0.7512804, -0.15687972, 0.64106673, 0, 0, 0)
+light_color = Color(1, 0.72156864, 0.47058824, 1)
+light_energy = 1.6
+shadow_enabled = true
+directional_shadow_mode = 1
+directional_shadow_max_distance = 120.0
+
+[node name="Player" type="CharacterBody3D" parent="." unique_id=571362106]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8, 18)
+script = ExtResource("3_player")
+terrain_path = NodePath("../Terrain3D")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=1560603633]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Head" type="Node3D" parent="Player" unique_id=1437510316]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+
+[node name="Camera3D" type="Camera3D" parent="Player/Head" unique_id=1323142856]
+current = true
+far = 1200.0
+
+[node name="Terrain3D" type="Terrain3D" parent="." unique_id=721847173 node_paths=PackedStringArray("light_target", "collision_target", "clipmap_target")]
+data_directory = "res://terrain"
+material = SubResource("Terrain3DMaterial_tipki")
+assets = SubResource("Terrain3DAssets_ya4ey")
+light_target = NodePath("../DirectionalLight3D")
+collision_target = NodePath("../Player")
+clipmap_target = NodePath("../Player/Head/Camera3D")
+displacement_sharpness = 0.5
+show_checkered = true
+top_level = true
+script = ExtResource("1_jyhfs")
+metadata/_edit_lock_ = true
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1242887474]
+
+[node name="FPSLabel" type="Label" parent="HUD" unique_id=1399748749]
+offset_left = 16.0
+offset_top = 12.0
+script = ExtResource("4_o6xl0")
+target_path = NodePath("../../Player")
+
+[node name="TouchControls" type="Control" parent="HUD" unique_id=494186440]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("5_touch")
+player_path = NodePath("../../Player")

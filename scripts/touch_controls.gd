@@ -1,0 +1,149 @@
+extends Control
+## Controles touch simples para dispositivos móveis (joystick virtual + giro de câmera + Pular/Correr).
+## Pressione T no desktop para alternar a visualização para testes.
+
+@export var player_path: NodePath
+@export var joystick_radius: float = 64.0
+@export var knob_radius: float = 26.0
+
+var _player: Node = null
+var _move_finger: int = -1
+var _look_finger: int = -1
+var _joy_center: Vector2 = Vector2.ZERO
+var _joy_knob: Vector2 = Vector2.ZERO
+var _touch_active: bool = false
+
+var _jump_btn: Button
+var _sprint_btn: Button
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not player_path.is_empty():
+		_player = get_node_or_null(player_path)
+
+	_create_action_buttons()
+	_update_joystick_home()
+
+	_touch_active = (
+		DisplayServer.is_touchscreen_available()
+		or OS.has_feature("mobile")
+		or OS.has_feature("web_android")
+		or OS.has_feature("web_ios")
+	)
+	visible = _touch_active
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_update_joystick_home()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
+		_touch_active = not _touch_active
+		visible = _touch_active
+		if not visible and _player != null and _player.has_method("set_touch_move"):
+			_player.set_touch_move(Vector2.ZERO)
+		return
+
+	if not visible:
+		return
+
+	if event is InputEventScreenTouch:
+		_handle_screen_touch(event)
+	elif event is InputEventScreenDrag:
+		_handle_screen_drag(event)
+
+
+func _handle_screen_touch(event: InputEventScreenTouch) -> void:
+	var half_x := get_viewport_rect().size.x * 0.5
+	if event.pressed:
+		if event.position.x < half_x and _move_finger == -1:
+			_move_finger = event.index
+			_joy_center = event.position
+			_joy_knob = event.position
+			queue_redraw()
+		elif event.position.x >= half_x and _look_finger == -1:
+			if not _is_over_action_buttons(event.position):
+				_look_finger = event.index
+	else:
+		if event.index == _move_finger:
+			_move_finger = -1
+			_update_joystick_home()
+			if _player != null and _player.has_method("set_touch_move"):
+				_player.set_touch_move(Vector2.ZERO)
+			queue_redraw()
+		elif event.index == _look_finger:
+			_look_finger = -1
+
+
+func _handle_screen_drag(event: InputEventScreenDrag) -> void:
+	if event.index == _move_finger:
+		var offset := event.position - _joy_center
+		if offset.length() > joystick_radius:
+			offset = offset.normalized() * joystick_radius
+		_joy_knob = _joy_center + offset
+		if _player != null and _player.has_method("set_touch_move"):
+			_player.set_touch_move(offset / joystick_radius)
+		queue_redraw()
+	elif event.index == _look_finger:
+		if _player != null and _player.has_method("add_touch_look"):
+			_player.add_touch_look(event.relative)
+
+
+func _draw() -> void:
+	if not visible:
+		return
+	draw_circle(_joy_center, joystick_radius, Color(1.0, 1.0, 1.0, 0.16))
+	draw_arc(_joy_center, joystick_radius, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.35), 2.0)
+	draw_circle(_joy_knob, knob_radius, Color(1.0, 1.0, 1.0, 0.45))
+
+
+func _update_joystick_home() -> void:
+	var vp := get_viewport_rect().size
+	_joy_center = Vector2(110.0, maxf(vp.y - 110.0, 110.0))
+	_joy_knob = _joy_center
+
+
+func _create_action_buttons() -> void:
+	_jump_btn = Button.new()
+	_jump_btn.text = "Pular"
+	_jump_btn.custom_minimum_size = Vector2(88, 56)
+	_jump_btn.anchor_left = 1.0
+	_jump_btn.anchor_top = 1.0
+	_jump_btn.anchor_right = 1.0
+	_jump_btn.anchor_bottom = 1.0
+	_jump_btn.offset_left = -124.0
+	_jump_btn.offset_top = -96.0
+	_jump_btn.offset_right = -36.0
+	_jump_btn.offset_bottom = -40.0
+	_jump_btn.focus_mode = Control.FOCUS_NONE
+	_jump_btn.pressed.connect(func() -> void:
+		if _player != null and _player.has_method("trigger_touch_jump"):
+			_player.trigger_touch_jump()
+	)
+	add_child(_jump_btn)
+
+	_sprint_btn = Button.new()
+	_sprint_btn.text = "Correr"
+	_sprint_btn.toggle_mode = true
+	_sprint_btn.custom_minimum_size = Vector2(88, 46)
+	_sprint_btn.anchor_left = 1.0
+	_sprint_btn.anchor_top = 1.0
+	_sprint_btn.anchor_right = 1.0
+	_sprint_btn.anchor_bottom = 1.0
+	_sprint_btn.offset_left = -124.0
+	_sprint_btn.offset_top = -154.0
+	_sprint_btn.offset_right = -36.0
+	_sprint_btn.offset_bottom = -108.0
+	_sprint_btn.focus_mode = Control.FOCUS_NONE
+	_sprint_btn.toggled.connect(func(pressed: bool) -> void:
+		if _player != null and _player.has_method("set_touch_sprint"):
+			_player.set_touch_sprint(pressed)
+	)
+	add_child(_sprint_btn)
+
+
+func _is_over_action_buttons(pos: Vector2) -> bool:
+	return _jump_btn.get_global_rect().has_point(pos) or _sprint_btn.get_global_rect().has_point(pos)

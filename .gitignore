@@ -1,3 +1,21 @@
-# Godot 4+ specific ignores
+# Godot 4+
 .godot/
 /android/
+*.translation
+export_presets.cfg
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# OS / Editor
+.DS_Store
+*~
+*.swp

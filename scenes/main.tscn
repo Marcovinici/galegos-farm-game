@@ -12,10 +12,10 @@
 [ext_resource type="Script" uid="uid://bkynoj7rsitd" path="res://scripts/buildings_optimizer.gd" id="10_bopt"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_eb6dy"]
-sky_top_color = Color(0.25, 0.3, 0.55, 1)
-sky_horizon_color = Color(1, 0.55, 0.3, 1)
-ground_bottom_color = Color(0.2, 0.12, 0.1, 1)
-ground_horizon_color = Color(0.85, 0.4, 0.25, 1)
+sky_top_color = Color(0.24, 0.52, 0.86, 1)
+sky_horizon_color = Color(0.68, 0.82, 0.94, 1)
+ground_bottom_color = Color(0.22, 0.26, 0.18, 1)
+ground_horizon_color = Color(0.58, 0.7, 0.82, 1)
 
 [sub_resource type="Sky" id="Sky_trceg"]
 sky_material = SubResource("ProceduralSkyMaterial_eb6dy")
@@ -24,13 +24,15 @@ sky_material = SubResource("ProceduralSkyMaterial_eb6dy")
 background_mode = 2
 sky = SubResource("Sky_trceg")
 ambient_light_source = 3
-ambient_light_color = Color(1, 0.75, 0.55, 1)
-ambient_light_energy = 0.8
+ambient_light_color = Color(0.78, 0.87, 0.98, 1)
+ambient_light_sky_contribution = 0.85
+ambient_light_energy = 0.65
 tonemap_mode = 3
+tonemap_white = 6.0
 fog_enabled = true
-fog_light_color = Color(0.84705883, 0.6627451, 0.48235294, 1)
-fog_sun_scatter = 0.25
-fog_density = 0.002
+fog_light_color = Color(0.73, 0.83, 0.94, 1)
+fog_sun_scatter = 0.14
+fog_density = 0.0011
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.35
@@ -82,19 +84,23 @@ environment = SubResource("Environment_a8y0u")
 script = ExtResource("2_tbgi4")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=998521239]
-transform = Transform3D(0.669131, -0.415561, 0.616095, 0, 0.829038, 0.559193, -0.743145, -0.374173, 0.554734, 0, 0, 0)
-light_color = Color(1, 0.78, 0.58, 1)
-light_energy = 1.4
+transform = Transform3D(-0.827081, -0.417052, 0.376836, 0, 0.670427, 0.741976, -0.562083, 0.613674, -0.554497, 0, 0, 0)
+light_color = Color(1, 0.97, 0.91, 1)
+light_energy = 1.55
 shadow_enabled = true
-shadow_bias = 0.08
-shadow_normal_bias = 1.0
+shadow_bias = 0.06
+shadow_normal_bias = 1.5
+shadow_opacity = 0.85
+shadow_blur = 1.2
 shadow_contact_shadows_allow = false
 directional_shadow_mode = 1
-directional_shadow_split_1 = 0.35
-directional_shadow_max_distance = 60.0
+directional_shadow_split_1 = 0.22
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.82
+directional_shadow_max_distance = 90.0
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=571362106]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -53, 17, -131)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -53, 17, -128)
 script = ExtResource("3_player")
 terrain_path = NodePath("../Terrain3D")
 
@@ -107,8 +113,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 
 [node name="Camera3D" type="Camera3D" parent="Player/Head" unique_id=1323142856]
 current = true
-near = 0.32
-far = 320.0
+near = 0.25
+far = 360.0
 
 [node name="Terrain3D" type="Terrain3D" parent="." unique_id=721847173 node_paths=PackedStringArray("light_target", "collision_target", "clipmap_target")]
 data_directory = "res://terrain"

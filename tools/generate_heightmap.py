@@ -160,10 +160,18 @@ def generate_heightmap(
     height_m += hill_mask * (hills_noise * hill_height)
     height_m += mountain_mask * (mountains_noise * mountain_height * back_bias)
 
-    # 1. Platô da Galego's Farm em (-53, -156) a 16.8 m
+    # 1. Platô da Galego's Farm em (-53, -156) a 16.8 m (ampliado para sede 20x22 + churrasqueira + piscina)
     farm_dist = np.sqrt((xx_m + 53.0) ** 2 + (zz_m + 156.0) ** 2)
-    farm_mask = 1.0 - _smoothstep(24.0, 38.0, farm_dist)
+    farm_mask = 1.0 - _smoothstep(33.0, 46.0, farm_dist)
     height_m = height_m * (1.0 - farm_mask) + 16.8 * farm_mask
+
+    # 1b. Escavação real da piscina em (-69.5, -143.0) (local -16.5, +13.0 na GalegosFarm)
+    # Fundo do terreno rebaixado a 14.55 m (~2.25 m abaixo do platô) para eliminar colisão do Terrain3D na água
+    pool_ex = np.maximum(np.abs(xx_m - (-69.5)) - 3.6, 0.0)
+    pool_ez = np.maximum(np.abs(zz_m - (-143.0)) - 2.6, 0.0)
+    pool_dist = np.sqrt(pool_ex * pool_ex + pool_ez * pool_ez)
+    pool_mask = 1.0 - _smoothstep(0.0, 1.3, pool_dist)
+    height_m = height_m * (1.0 - pool_mask) + 14.55 * pool_mask
 
     # 2. Traçado da Rodovia: faixa plana cortando o mapa
     road_z = -16.0 + 10.0 * np.sin(xx_m * 0.015)
@@ -171,23 +179,23 @@ def generate_heightmap(
     road_mask = 1.0 - _smoothstep(5.5, 13.5, road_dist)
     height_m = height_m * (1.0 - road_mask) + 6.0 * road_mask
 
-    # 3. Estradas de terra: da Galego's Farm (-53, -134 -> -23.14) e da Casa Próxima 1 (38, -108 -> -10.6)
+    # 3. Estradas de terra: da Galego's Farm (-53, -131.5 -> -23.14) e da Casa Próxima 1 (38, -106 -> -10.6)
     height_m = _apply_dirt_road(
-        height_m, xx_m, zz_m, -53.0, -134.0, -23.14, 16.8, 6.0, 4.0, 9.5
+        height_m, xx_m, zz_m, -53.0, -131.5, -23.14, 16.8, 6.0, 4.0, 9.5
     )
     height_m = _apply_dirt_road(
-        height_m, xx_m, zz_m, 38.0, -108.0, -10.60, 11.4, 6.0, 3.0, 7.5
+        height_m, xx_m, zz_m, 38.0, -106.0, -10.60, 11.4, 6.0, 3.0, 7.5
     )
 
     # 4. Platôs da vizinhança próxima (Capela e 2 casas próximas) e 4 casas distantes
     building_pads = [
-        (20.0, -142.0, 11.4, 12.0, 20.0),  # Capela
-        (38.0, -118.0, 11.4, 11.0, 19.0),  # Casa próxima 1 (à frente direita da capela)
-        (52.0, -42.0, 6.5, 12.0, 20.0),    # Casa próxima 2
-        (135.0, 130.0, 11.5, 11.0, 19.0),  # Casa distante 1
-        (-140.0, 125.0, 11.5, 11.0, 19.0), # Casa distante 2
-        (140.0, -125.0, 14.0, 11.0, 19.0), # Casa distante 3
-        (-155.0, 15.0, 9.0, 11.0, 19.0),   # Casa distante 4
+        (20.0, -142.0, 11.4, 15.0, 23.0),  # Capela (~11x16 m)
+        (38.0, -118.0, 11.4, 14.0, 22.0),  # Casa próxima 1 (~12x13 m)
+        (52.0, -42.0, 6.5, 14.0, 22.0),    # Casa próxima 2 (~12x13 m)
+        (135.0, 130.0, 11.5, 12.0, 20.0),  # Casa distante 1
+        (-140.0, 125.0, 11.5, 12.0, 20.0), # Casa distante 2
+        (140.0, -125.0, 14.0, 12.0, 20.0), # Casa distante 3
+        (-155.0, 15.0, 9.0, 12.0, 20.0),   # Casa distante 4
     ]
     for bx, bz, bh, r_inner, r_outer in building_pads:
         b_dist = np.sqrt((xx_m - bx) ** 2 + (zz_m - bz) ** 2)

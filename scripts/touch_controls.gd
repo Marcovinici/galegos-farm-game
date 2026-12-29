@@ -1,5 +1,5 @@
 extends Control
-## Controles touch simples para dispositivos móveis (joystick virtual + giro de câmera + Pular/Correr).
+## Controles touch simples para dispositivos móveis (joystick virtual + giro de câmera + Pular/Subir, Mergulhar e Correr).
 ## Pressione T no desktop para alternar a visualização para testes.
 
 @export var player_path: NodePath
@@ -14,9 +14,11 @@ var _last_look_pos: Vector2 = Vector2.ZERO
 var _joy_center: Vector2 = Vector2.ZERO
 var _joy_knob: Vector2 = Vector2.ZERO
 var _touch_active: bool = false
+var _was_swimming: bool = false
 
 var _jump_btn: Button
 var _sprint_btn: Button
+var _dive_btn: Button
 
 
 func _ready() -> void:
@@ -27,13 +29,24 @@ func _ready() -> void:
 	_create_action_buttons()
 	_update_joystick_home()
 
-	_touch_active = (
-		DisplayServer.is_touchscreen_available()
-		or OS.has_feature("mobile")
-		or OS.has_feature("web_android")
-		or OS.has_feature("web_ios")
-	)
+	_touch_active = EnvironmentSkyLoader.is_mobile_profile()
 	visible = _touch_active
+
+
+func _process(_delta: float) -> void:
+	if not visible or _player == null or not _player.has_method("is_swimming"):
+		return
+	var swimming: bool = _player.is_swimming()
+	if swimming != _was_swimming:
+		_was_swimming = swimming
+		_jump_btn.text = "Subir" if swimming else "Pular"
+		_sprint_btn.text = "Nadar+" if swimming else "Correr"
+		_dive_btn.visible = swimming
+		if not swimming:
+			if _player.has_method("set_touch_ascend"):
+				_player.set_touch_ascend(false)
+			if _player.has_method("set_touch_dive"):
+				_player.set_touch_dive(false)
 
 
 func _notification(what: int) -> void:
@@ -45,8 +58,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
 		_touch_active = not _touch_active
 		visible = _touch_active
-		if not visible and _player != null and _player.has_method("set_touch_move"):
-			_player.set_touch_move(Vector2.ZERO)
+		if not visible and _player != null:
+			if _player.has_method("set_touch_move"):
+				_player.set_touch_move(Vector2.ZERO)
+			if _player.has_method("set_touch_ascend"):
+				_player.set_touch_ascend(false)
+			if _player.has_method("set_touch_dive"):
+				_player.set_touch_dive(false)
 		return
 
 	if not visible:
@@ -139,9 +157,16 @@ func _create_action_buttons() -> void:
 	_jump_btn.offset_right = -36.0
 	_jump_btn.offset_bottom = -40.0
 	_jump_btn.focus_mode = Control.FOCUS_NONE
-	_jump_btn.pressed.connect(func() -> void:
-		if _player != null and _player.has_method("trigger_touch_jump"):
-			_player.trigger_touch_jump()
+	_jump_btn.button_down.connect(func() -> void:
+		if _player != null:
+			if _player.has_method("trigger_touch_jump"):
+				_player.trigger_touch_jump()
+			if _player.has_method("set_touch_ascend"):
+				_player.set_touch_ascend(true)
+	)
+	_jump_btn.button_up.connect(func() -> void:
+		if _player != null and _player.has_method("set_touch_ascend"):
+			_player.set_touch_ascend(false)
 	)
 	add_child(_jump_btn)
 
@@ -164,6 +189,33 @@ func _create_action_buttons() -> void:
 	)
 	add_child(_sprint_btn)
 
+	_dive_btn = Button.new()
+	_dive_btn.text = "Mergulhar"
+	_dive_btn.visible = false
+	_dive_btn.custom_minimum_size = Vector2(96, 52)
+	_dive_btn.anchor_left = 1.0
+	_dive_btn.anchor_top = 1.0
+	_dive_btn.anchor_right = 1.0
+	_dive_btn.anchor_bottom = 1.0
+	_dive_btn.offset_left = -232.0
+	_dive_btn.offset_top = -94.0
+	_dive_btn.offset_right = -136.0
+	_dive_btn.offset_bottom = -42.0
+	_dive_btn.focus_mode = Control.FOCUS_NONE
+	_dive_btn.button_down.connect(func() -> void:
+		if _player != null and _player.has_method("set_touch_dive"):
+			_player.set_touch_dive(true)
+	)
+	_dive_btn.button_up.connect(func() -> void:
+		if _player != null and _player.has_method("set_touch_dive"):
+			_player.set_touch_dive(false)
+	)
+	add_child(_dive_btn)
+
 
 func _is_over_action_buttons(pos: Vector2) -> bool:
-	return _jump_btn.get_global_rect().has_point(pos) or _sprint_btn.get_global_rect().has_point(pos)
+	if _jump_btn.get_global_rect().has_point(pos) or _sprint_btn.get_global_rect().has_point(pos):
+		return true
+	if _dive_btn.visible and _dive_btn.get_global_rect().has_point(pos):
+		return true
+	return false

@@ -4,35 +4,35 @@
 [ext_resource type="Material" path="res://assets/materials/mat_telha.tres" id="2_telha"]
 [ext_resource type="Material" path="res://assets/materials/mat_madeira.tres" id="3_madeira"]
 
-[sub_resource type="BoxMesh" id="BoxMesh_body"]
-size = Vector3(7.2, 3.1, 6.2)
+[sub_resource type="BoxMesh" id="BoxMesh_1_body"]
+size = Vector3(11, 3.5, 9.5)
 
-[sub_resource type="BoxShape3D" id="BoxShape_body"]
-size = Vector3(7.2, 3.1, 6.2)
+[sub_resource type="BoxShape3D" id="BoxShape_2_body"]
+size = Vector3(11, 3.5, 9.5)
 
-[sub_resource type="PrismMesh" id="PrismMesh_roof"]
-size = Vector3(8.0, 1.8, 7.0)
+[sub_resource type="PrismMesh" id="PrismMesh_3_roof"]
+size = Vector3(12, 2.5, 10.5)
 
-[sub_resource type="BoxMesh" id="BoxMesh_door"]
-size = Vector3(1.1, 2.2, 0.12)
+[sub_resource type="BoxMesh" id="BoxMesh_4_door"]
+size = Vector3(1.4, 2.4, 0.14)
 
 [node name="CasaInteriorDistante" type="StaticBody3D"]
 
 [node name="Body" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
 material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_body")
+mesh = SubResource("BoxMesh_1_body")
 
 [node name="ColBody" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, 0)
-shape = SubResource("BoxShape_body")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
+shape = SubResource("BoxShape_2_body")
 
 [node name="Roof" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.9, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.65, 0)
 material_override = ExtResource("2_telha")
-mesh = SubResource("PrismMesh_roof")
+mesh = SubResource("PrismMesh_3_roof")
 
 [node name="Door" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 3.12)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 4.78)
 material_override = ExtResource("3_madeira")
-mesh = SubResource("BoxMesh_door")
+mesh = SubResource("BoxMesh_4_door")

@@ -54,7 +54,18 @@ Elevar o nível visual, corrigir os bugs de sombra/geometria e dar escala confor
 
 ---
 
-## 5. Lista de Novos Assets para o `cacador-assets-3d`
+## 5. Física da Água e Nado (Piscina e Rio)
+- **Corrigir fundo e colisão da piscina (`galegos_farm.tscn` / `terrain_bootstrap.gd`):**
+  - Hoje o jogador anda por cima da piscina porque a colisão do `Terrain3D` passa na altura da água e o tanque é raso (`-0.55 m`).
+  - Rebaixar o terreno exatamente sob o tanque da piscina (no heightmap/terreno, ~`1.5–1.8 m` de profundidade) — ou elevar proporcionalmente o deck com degraus de acesso — garantindo que o jogador realmente entre na piscina e chegue ao fundo real sem bater no terreno invisível.
+- **Volumes de água (`Area3D`) na piscina e no rio:**
+  - Criar `Area3D` (ex.: grupo `"water"`) cobrindo o volume da piscina e o volume do rio abaixo de `WATER_LEVEL` (`y = 3.2 m`).
+- **Física de nado (`scripts/player_controller.gd` + `touch_controls.gd`):**
+  - Ao entrar na água (piscina ou rio), o jogador passa ao modo **nado**: flutuação/gravidade reduzida, resistência da água e controle para nadar na superfície, mergulhar e subir (funcional tanto no desktop quanto no mobile). *(Nota: a lógica de afogamento/morte continua reservada para a Etapa 4).*
+
+---
+
+## 6. Lista de Novos Assets para o `cacador-assets-3d`
 - **Árvores (2–3 modelos leves `.glb`/`.gltf`, texturas ≤ 1K):** árvores realistas variadas (copa cheia para mata ciliar e árvores de porte médio).
 - **Móveis internos leves (`.glb`/`.gltf`, texturas ≤ 1K):**
   - Sofá
@@ -65,9 +76,10 @@ Elevar o nível visual, corrigir os bugs de sombra/geometria e dar escala confor
 
 ---
 
-## 6. Critério de Aceite da Etapa 2.5
+## 7. Critério de Aceite da Etapa 2.5
 1. Céu diurno, `DirectionalLight3D`, neblina e sombras alinhados, sem bugs de sombra no desktop e com qualidade adaptativa funcionando no mobile.
 2. Parede da `galegos_farm.tscn` sem brechas; sede (~20×22 m), capela e casas próximas ampliadas em tamanho real (sem `scale` no nó raiz) e mobiliadas por dentro.
 3. Margens do rio com mata ciliar densa de árvores 3D leves via `MultiMesh`.
 4. Rodovia com malha 3D de asfalto, faixas (central amarela e laterais brancas) e placas de sinalização.
-5. Build WebGL2 (`nothreads`) mantém fluidez (meta ≥ 30 FPS no desktop e jogável no mobile).
+5. Piscina com fundo real (sem colisão do terreno na superfície) e física de nado funcionando na piscina e no rio (desktop e mobile).
+6. Build WebGL2 (`nothreads`) mantém fluidez (meta ≥ 30 FPS no desktop e jogável no mobile).

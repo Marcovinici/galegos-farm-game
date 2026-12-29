@@ -7,7 +7,7 @@
 albedo_color = Color(0.95, 0.88, 0.78, 1)
 albedo_texture = ExtResource("1_diff")
 roughness = 0.9
-normal_enabled = true
+normal_enabled = false
 normal_texture = ExtResource("2_nor")
 uv1_scale = Vector3(0.45, 0.45, 0.45)
 uv1_triplanar = true

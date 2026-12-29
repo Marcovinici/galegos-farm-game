@@ -6,143 +6,468 @@
 [ext_resource type="Material" path="res://assets/materials/mat_piso_rustico.tres" id="4_piso"]
 [ext_resource type="PackedScene" path="res://assets/models/wooden_table_02/wooden_table_02_1k.gltf" id="5_table"]
 [ext_resource type="PackedScene" path="res://assets/models/painted_wooden_chair_01/painted_wooden_chair_01_1k.gltf" id="6_chair"]
+[ext_resource type="PackedScene" path="res://assets/models/sofa_02/sofa_02_1k.gltf" id="7_sofa"]
+[ext_resource type="PackedScene" path="res://assets/models/cama_casal/bedDouble.glb" id="8_bed_dbl"]
+[ext_resource type="PackedScene" path="res://assets/models/electric_stove/electric_stove_1k.gltf" id="9_stove"]
+[ext_resource type="PackedScene" path="res://assets/models/cozinha_balcao/kitchenCabinet.glb" id="10_kcab"]
+[ext_resource type="PackedScene" path="res://assets/models/Shelf_01/Shelf_01_1k.gltf" id="11_shelf"]
+[ext_resource type="PackedScene" path="res://assets/models/painted_wooden_bench/painted_wooden_bench_1k.gltf" id="12_bench"]
+[ext_resource type="PackedScene" path="res://assets/models/planter_pot_clay/planter_pot_clay_1k.gltf" id="13_pot"]
 
-[sub_resource type="BoxMesh" id="BoxMesh_floor"]
-size = Vector3(7.8, 0.3, 8.4)
+[sub_resource type="BoxMesh" id="BoxMesh_1_floor"]
+size = Vector3(12.2, 0.3, 13.2)
 
-[sub_resource type="BoxShape3D" id="BoxShape_floor"]
-size = Vector3(7.8, 0.3, 8.4)
+[sub_resource type="BoxShape3D" id="BoxShape_2_floor"]
+size = Vector3(12.2, 0.3, 13.2)
 
-[sub_resource type="BoxMesh" id="BoxMesh_wall_back"]
-size = Vector3(7.4, 3.0, 0.22)
+[sub_resource type="BoxMesh" id="BoxMesh_3_ceiling"]
+size = Vector3(12.2, 0.25, 13.2)
 
-[sub_resource type="BoxShape3D" id="BoxShape_wall_back"]
-size = Vector3(7.4, 3.0, 0.22)
+[sub_resource type="BoxShape3D" id="BoxShape_4_ceiling"]
+size = Vector3(12.2, 0.25, 13.2)
 
-[sub_resource type="BoxMesh" id="BoxMesh_wall_side"]
-size = Vector3(0.22, 3.0, 6.2)
+[sub_resource type="PrismMesh" id="PrismMesh_5_roof"]
+size = Vector3(13.2, 2.7, 14)
 
-[sub_resource type="BoxShape3D" id="BoxShape_wall_side"]
-size = Vector3(0.22, 3.0, 6.2)
+[sub_resource type="BoxMesh" id="BoxMesh_6_wallbackseg1"]
+size = Vector3(2, 3.5, 0.24)
 
-[sub_resource type="BoxMesh" id="BoxMesh_front_seg"]
-size = Vector3(2.9, 3.0, 0.22)
+[sub_resource type="BoxShape3D" id="BoxShape_7_wallbackseg1"]
+size = Vector3(2, 3.5, 0.24)
 
-[sub_resource type="BoxShape3D" id="BoxShape_front_seg"]
-size = Vector3(2.9, 3.0, 0.22)
+[sub_resource type="BoxMesh" id="BoxMesh_8_winsillwallback1"]
+size = Vector3(1.6, 1.1, 0.24)
 
-[sub_resource type="BoxMesh" id="BoxMesh_door_lintel"]
-size = Vector3(1.6, 0.75, 0.22)
+[sub_resource type="BoxShape3D" id="BoxShape_9_winsillwallback1"]
+size = Vector3(1.6, 1.1, 0.24)
 
-[sub_resource type="BoxShape3D" id="BoxShape_door_lintel"]
-size = Vector3(1.6, 0.75, 0.22)
+[sub_resource type="BoxMesh" id="BoxMesh_10_winlintelwallback1"]
+size = Vector3(1.6, 1, 0.24)
 
-[sub_resource type="PrismMesh" id="PrismMesh_roof"]
-size = Vector3(8.4, 1.8, 9.0)
+[sub_resource type="BoxShape3D" id="BoxShape_11_winlintelwallback1"]
+size = Vector3(1.6, 1, 0.24)
 
-[sub_resource type="BoxMesh" id="BoxMesh_pillar"]
-size = Vector3(0.2, 3.0, 0.2)
+[sub_resource type="BoxMesh" id="BoxMesh_12_wallbackseg2"]
+size = Vector3(4.8, 3.5, 0.24)
 
-[sub_resource type="BoxShape3D" id="BoxShape_pillar"]
-size = Vector3(0.2, 3.0, 0.2)
+[sub_resource type="BoxShape3D" id="BoxShape_13_wallbackseg2"]
+size = Vector3(4.8, 3.5, 0.24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_14_wallfrontseg1"]
+size = Vector3(1.4, 3.5, 0.24)
+
+[sub_resource type="BoxShape3D" id="BoxShape_15_wallfrontseg1"]
+size = Vector3(1.4, 3.5, 0.24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_16_wallfrontseg2"]
+size = Vector3(1.6, 3.5, 0.24)
+
+[sub_resource type="BoxShape3D" id="BoxShape_17_wallfrontseg2"]
+size = Vector3(1.6, 3.5, 0.24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_18_doorlintelwallfront1"]
+size = Vector3(1.8, 0.95, 0.24)
+
+[sub_resource type="BoxShape3D" id="BoxShape_19_doorlintelwallfront1"]
+size = Vector3(1.8, 0.95, 0.24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_20_wallleftseg1"]
+size = Vector3(0.24, 3.5, 3.68)
+
+[sub_resource type="BoxShape3D" id="BoxShape_21_wallleftseg1"]
+size = Vector3(0.24, 3.5, 3.68)
+
+[sub_resource type="BoxMesh" id="BoxMesh_22_winsillwallleft1"]
+size = Vector3(0.24, 1.1, 1.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape_23_winsillwallleft1"]
+size = Vector3(0.24, 1.1, 1.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_24_winlintelwallleft1"]
+size = Vector3(0.24, 1, 1.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape_25_winlintelwallleft1"]
+size = Vector3(0.24, 1, 1.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_26_wallleftseg2"]
+size = Vector3(0.24, 3.5, 4.08)
+
+[sub_resource type="BoxShape3D" id="BoxShape_27_wallleftseg2"]
+size = Vector3(0.24, 3.5, 4.08)
+
+[sub_resource type="BoxMesh" id="BoxMesh_28_innerdividerseg1"]
+size = Vector3(0.2, 3.5, 5.68)
+
+[sub_resource type="BoxShape3D" id="BoxShape_29_innerdividerseg1"]
+size = Vector3(0.2, 3.5, 5.68)
+
+[sub_resource type="BoxMesh" id="BoxMesh_30_doorlintelinnerdivider1"]
+size = Vector3(0.2, 0.95, 1.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape_31_doorlintelinnerdivider1"]
+size = Vector3(0.2, 0.95, 1.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_32_innerdividerseg2"]
+size = Vector3(0.2, 3.5, 2.08)
+
+[sub_resource type="BoxShape3D" id="BoxShape_33_innerdividerseg2"]
+size = Vector3(0.2, 3.5, 2.08)
+
+[sub_resource type="BoxMesh" id="BoxMesh_34_pillar1"]
+size = Vector3(0.22, 3.45, 0.22)
+
+[sub_resource type="BoxShape3D" id="BoxShape_35_pillar1"]
+size = Vector3(0.22, 3.45, 0.22)
 
 [node name="CasaInterior" type="Node3D"]
 
 [node name="Structure" type="StaticBody3D" parent="."]
 
 [node name="Floor" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 1.0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 1.7)
 material_override = ExtResource("4_piso")
-mesh = SubResource("BoxMesh_floor")
+mesh = SubResource("BoxMesh_1_floor")
 
 [node name="ColFloor" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 1.0)
-shape = SubResource("BoxShape_floor")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 1.7)
+shape = SubResource("BoxShape_2_floor")
 
-[node name="WallBack" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, -3.0)
-material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_wall_back")
+[node name="Ceiling" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.525, 1.7)
+material_override = ExtResource("3_madeira")
+mesh = SubResource("BoxMesh_3_ceiling")
 
-[node name="ColWallBack" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, -3.0)
-shape = SubResource("BoxShape_wall_back")
-
-[node name="WallLeft" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.6, 1.65, 0)
-material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_wall_side")
-
-[node name="ColWallLeft" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.6, 1.65, 0)
-shape = SubResource("BoxShape_wall_side")
-
-[node name="WallRight" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.6, 1.65, 0)
-material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_wall_side")
-
-[node name="ColWallRight" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.6, 1.65, 0)
-shape = SubResource("BoxShape_wall_side")
-
-[node name="WallFrontL" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.25, 1.65, 3.0)
-material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_front_seg")
-
-[node name="ColWallFrontL" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.25, 1.65, 3.0)
-shape = SubResource("BoxShape_front_seg")
-
-[node name="WallFrontR" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.25, 1.65, 3.0)
-material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_front_seg")
-
-[node name="ColWallFrontR" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.25, 1.65, 3.0)
-shape = SubResource("BoxShape_front_seg")
-
-[node name="DoorLintel" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.77, 3.0)
-material_override = ExtResource("1_reboco")
-mesh = SubResource("BoxMesh_door_lintel")
-
-[node name="ColDoorLintel" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.77, 3.0)
-shape = SubResource("BoxShape_door_lintel")
+[node name="ColCeiling" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.525, 1.7)
+shape = SubResource("BoxShape_4_ceiling")
 
 [node name="Roof" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.05, 1.0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 1.7)
 material_override = ExtResource("2_telha")
-mesh = SubResource("PrismMesh_roof")
+mesh = SubResource("PrismMesh_5_roof")
 
-[node name="PillarL" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 1.65, 4.9)
+[node name="WallBackSeg1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 1.7, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_6_wallbackseg1")
+
+[node name="ColWallBackSeg1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 1.7, -4.68)
+shape = SubResource("BoxShape_7_wallbackseg1")
+
+[node name="WinSillWallBack1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 0.5, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_8_winsillwallback1")
+
+[node name="ColWinSillWallBack1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 0.5, -4.68)
+shape = SubResource("BoxShape_9_winsillwallback1")
+
+[node name="WinLintelWallBack1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 2.95, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_10_winlintelwallback1")
+
+[node name="ColWinLintelWallBack1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 2.95, -4.68)
+shape = SubResource("BoxShape_11_winlintelwallback1")
+
+[node name="WallBackSeg2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_12_wallbackseg2")
+
+[node name="ColWallBackSeg2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, -4.68)
+shape = SubResource("BoxShape_13_wallbackseg2")
+
+[node name="WinSillWallBack2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.5, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_8_winsillwallback1")
+
+[node name="ColWinSillWallBack2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.5, -4.68)
+shape = SubResource("BoxShape_9_winsillwallback1")
+
+[node name="WinLintelWallBack2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 2.95, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_10_winlintelwallback1")
+
+[node name="ColWinLintelWallBack2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 2.95, -4.68)
+shape = SubResource("BoxShape_11_winlintelwallback1")
+
+[node name="WallBackSeg3" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 1.7, -4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_6_wallbackseg1")
+
+[node name="ColWallBackSeg3" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 1.7, -4.68)
+shape = SubResource("BoxShape_7_wallbackseg1")
+
+[node name="WallFrontSeg1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.3, 1.7, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_14_wallfrontseg1")
+
+[node name="ColWallFrontSeg1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.3, 1.7, 4.68)
+shape = SubResource("BoxShape_15_wallfrontseg1")
+
+[node name="WinSillWallFront1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 0.5, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_8_winsillwallback1")
+
+[node name="ColWinSillWallFront1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 0.5, 4.68)
+shape = SubResource("BoxShape_9_winsillwallback1")
+
+[node name="WinLintelWallFront1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 2.95, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_10_winlintelwallback1")
+
+[node name="ColWinLintelWallFront1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 2.95, 4.68)
+shape = SubResource("BoxShape_11_winlintelwallback1")
+
+[node name="WallFrontSeg2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 1.7, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_16_wallfrontseg2")
+
+[node name="ColWallFrontSeg2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 1.7, 4.68)
+shape = SubResource("BoxShape_17_wallfrontseg2")
+
+[node name="DoorLintelWallFront1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 2.975, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_18_doorlintelwallfront1")
+
+[node name="ColDoorLintelWallFront1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 2.975, 4.68)
+shape = SubResource("BoxShape_19_doorlintelwallfront1")
+
+[node name="WallFrontSeg3" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.4, 1.7, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_6_wallbackseg1")
+
+[node name="ColWallFrontSeg3" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.4, 1.7, 4.68)
+shape = SubResource("BoxShape_7_wallbackseg1")
+
+[node name="WinSillWallFront2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.5, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_8_winsillwallback1")
+
+[node name="ColWinSillWallFront2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.5, 4.68)
+shape = SubResource("BoxShape_9_winsillwallback1")
+
+[node name="WinLintelWallFront2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 2.95, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_10_winlintelwallback1")
+
+[node name="ColWinLintelWallFront2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 2.95, 4.68)
+shape = SubResource("BoxShape_11_winlintelwallback1")
+
+[node name="WallFrontSeg4" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 1.7, 4.68)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_6_wallbackseg1")
+
+[node name="ColWallFrontSeg4" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 1.7, 4.68)
+shape = SubResource("BoxShape_7_wallbackseg1")
+
+[node name="WallLeftSeg1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 1.7, -2.84)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_20_wallleftseg1")
+
+[node name="ColWallLeftSeg1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 1.7, -2.84)
+shape = SubResource("BoxShape_21_wallleftseg1")
+
+[node name="WinSillWallLeft1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 0.5, -0.2)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_22_winsillwallleft1")
+
+[node name="ColWinSillWallLeft1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 0.5, -0.2)
+shape = SubResource("BoxShape_23_winsillwallleft1")
+
+[node name="WinLintelWallLeft1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 2.95, -0.2)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_24_winlintelwallleft1")
+
+[node name="ColWinLintelWallLeft1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 2.95, -0.2)
+shape = SubResource("BoxShape_25_winlintelwallleft1")
+
+[node name="WallLeftSeg2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 1.7, 2.64)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_26_wallleftseg2")
+
+[node name="ColWallLeftSeg2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.88, 1.7, 2.64)
+shape = SubResource("BoxShape_27_wallleftseg2")
+
+[node name="WallRightSeg1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 1.7, -2.84)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_20_wallleftseg1")
+
+[node name="ColWallRightSeg1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 1.7, -2.84)
+shape = SubResource("BoxShape_21_wallleftseg1")
+
+[node name="WinSillWallRight1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 0.5, -0.2)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_22_winsillwallleft1")
+
+[node name="ColWinSillWallRight1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 0.5, -0.2)
+shape = SubResource("BoxShape_23_winsillwallleft1")
+
+[node name="WinLintelWallRight1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 2.95, -0.2)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_24_winlintelwallleft1")
+
+[node name="ColWinLintelWallRight1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 2.95, -0.2)
+shape = SubResource("BoxShape_25_winlintelwallleft1")
+
+[node name="WallRightSeg2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 1.7, 2.64)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_26_wallleftseg2")
+
+[node name="ColWallRightSeg2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.88, 1.7, 2.64)
+shape = SubResource("BoxShape_27_wallleftseg2")
+
+[node name="InnerDividerSeg1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 1.7, -1.84)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_28_innerdividerseg1")
+
+[node name="ColInnerDividerSeg1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 1.7, -1.84)
+shape = SubResource("BoxShape_29_innerdividerseg1")
+
+[node name="DoorLintelInnerDivider1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 2.975, 1.8)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_30_doorlintelinnerdivider1")
+
+[node name="ColDoorLintelInnerDivider1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 2.975, 1.8)
+shape = SubResource("BoxShape_31_doorlintelinnerdivider1")
+
+[node name="InnerDividerSeg2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 1.7, 3.64)
+material_override = ExtResource("1_reboco")
+mesh = SubResource("BoxMesh_32_innerdividerseg2")
+
+[node name="ColInnerDividerSeg2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 1.7, 3.64)
+shape = SubResource("BoxShape_33_innerdividerseg2")
+
+[node name="Pillar1" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.6, 1.7, 7.9)
 material_override = ExtResource("3_madeira")
-mesh = SubResource("BoxMesh_pillar")
+mesh = SubResource("BoxMesh_34_pillar1")
 
-[node name="ColPillarL" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 1.65, 4.9)
-shape = SubResource("BoxShape_pillar")
+[node name="ColPillar1" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.6, 1.7, 7.9)
+shape = SubResource("BoxShape_35_pillar1")
 
-[node name="PillarR" type="MeshInstance3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 1.65, 4.9)
+[node name="Pillar2" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.9, 1.7, 7.9)
 material_override = ExtResource("3_madeira")
-mesh = SubResource("BoxMesh_pillar")
+mesh = SubResource("BoxMesh_34_pillar1")
 
-[node name="ColPillarR" type="CollisionShape3D" parent="Structure"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 1.65, 4.9)
-shape = SubResource("BoxShape_pillar")
+[node name="ColPillar2" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.9, 1.7, 7.9)
+shape = SubResource("BoxShape_35_pillar1")
+
+[node name="Pillar3" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.9, 1.7, 7.9)
+material_override = ExtResource("3_madeira")
+mesh = SubResource("BoxMesh_34_pillar1")
+
+[node name="ColPillar3" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.9, 1.7, 7.9)
+shape = SubResource("BoxShape_35_pillar1")
+
+[node name="Pillar4" type="MeshInstance3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.6, 1.7, 7.9)
+material_override = ExtResource("3_madeira")
+mesh = SubResource("BoxMesh_34_pillar1")
+
+[node name="ColPillar4" type="CollisionShape3D" parent="Structure"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.6, 1.7, 7.9)
+shape = SubResource("BoxShape_35_pillar1")
 
 [node name="Props" type="Node3D" parent="."]
 
-[node name="Table" parent="Props" instance=ExtResource("5_table")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -0.5)
+[node name="Sofa" parent="Props" instance=ExtResource("7_sofa")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -4.8, 0.05, 2.2)
+
+[node name="DiningTable" parent="Props" instance=ExtResource("5_table")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.05, 0.6)
 
 [node name="Chair1" parent="Props" instance=ExtResource("6_chair")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, 0.05, -0.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.05, -0.35)
 
 [node name="Chair2" parent="Props" instance=ExtResource("6_chair")]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0.9, 0.05, -0.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -2, 0.05, 1.55)
+
+[node name="Chair3" parent="Props" instance=ExtResource("6_chair")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -3, 0.05, 0.6)
+
+[node name="Stove" parent="Props" instance=ExtResource("9_stove")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.6, 0.05, -4.1)
+
+[node name="KitchenCab1" parent="Props" instance=ExtResource("10_kcab")]
+transform = Transform3D(1.9, 0, 0, 0, 1.9, 0, 0, 0, 1.9, -3.7, 0.05, -3.65)
+
+[node name="KitchenCab2" parent="Props" instance=ExtResource("10_kcab")]
+transform = Transform3D(1.9, 0, 0, 0, 1.9, 0, 0, 0, 1.9, -2.85, 0.05, -3.65)
+
+[node name="LivingShelf" parent="Props" instance=ExtResource("11_shelf")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0.35, 0.05, -3.2)
+
+[node name="BedroomBed" parent="Props" instance=ExtResource("8_bed_dbl")]
+transform = Transform3D(1.9, 0, 0, 0, 1.9, 0, 0, 0, 1.9, 2.6, 0.05, -2.3)
+
+[node name="BedroomShelf" parent="Props" instance=ExtResource("11_shelf")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.45, 0.05, 2.4)
+
+[node name="BedroomChair" parent="Props" instance=ExtResource("6_chair")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 4.7, 0.05, 3.6)
+
+[node name="PorchBench" parent="Props" instance=ExtResource("12_bench")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.4, 0.05, 6.2)
+
+[node name="PorchPot1" parent="Props" instance=ExtResource("13_pot")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.3, 0.05, 7.5)
+
+[node name="PorchPot2" parent="Props" instance=ExtResource("13_pot")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0.05, 7.5)

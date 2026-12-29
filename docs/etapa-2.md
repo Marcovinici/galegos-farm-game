@@ -53,8 +53,18 @@ Dar identidade visual realista de **interior brasileiro** ao mapa `512×512` já
 
 ---
 
-## 4. Critério de Aceite da Etapa 2
+## 4. Iluminação e Polimento de Texturas (Realismo Leve em WebGL2)
+- **Materiais PBR das construções:** Configurar `StandardMaterial3D` usando albedo, normal map (`nor_gl`) e roughness/ARM das texturas 1K baixadas, com escala UV proporcional para evitar aparência esticada.
+- **Texturas do terreno (`Terrain3D`):** Evoluir das cores base para texturas PBR 1K leves (grama, terra da estradinha, asfalto da rodovia e margem do rio) compatíveis com o shader leve em `GL Compatibility`.
+- **Iluminação e Atmosfera (`WorldEnvironment` + `DirectionalLight3D`):**
+  - Aproveitar o HDRI 2K (`res://assets/sky/kloofendal_48d_partly_cloudy_puresky_2k.hdr`) no `PanoramaSkyMaterial`.
+  - Alinhar ângulo e cor quente da `DirectionalLight3D` ao céu, ajustar `Tonemap` (`ACES` ou `Filmic`) e adicionar apenas *distance fog* sutil (sem *Volumetric Fog* contínuo, mantendo o orçamento de WebGL2/mobile).
+
+---
+
+## 5. Critério de Aceite da Etapa 2
 1. Todas as construções posicionadas corretamente sobre o terreno (`Terrain3D`), sem flutuar nem enterrar entradas.
 2. Jogador consegue entrar e circular dentro da **Galego's Farm**, da **capela** e das **2 casas próximas** (desktop e touch).
 3. Piscina com água visível e colisão segura.
-4. Build WebGL2 (`nothreads`) continua rodando com boa fluidez (meta ≥ 30 FPS no desktop e jogável no mobile).
+4. Iluminação ajustada (HDRI 2K + sol + tonemap) e texturas PBR 1K aplicadas sem distorção nas construções e no terreno.
+5. Build WebGL2 (`nothreads`) continua rodando com boa fluidez (meta ≥ 30 FPS no desktop e jogável no mobile).

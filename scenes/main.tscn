@@ -5,6 +5,11 @@
 [ext_resource type="Script" uid="uid://botp0ie1f2qk2" path="res://scripts/player_controller.gd" id="3_player"]
 [ext_resource type="Script" uid="uid://x7bm6ve0st7y" path="res://scripts/fps_counter.gd" id="4_o6xl0"]
 [ext_resource type="Script" uid="uid://8dd2jb8677ow" path="res://scripts/touch_controls.gd" id="5_touch"]
+[ext_resource type="PackedScene" path="res://scenes/buildings/galegos_farm.tscn" id="6_farm"]
+[ext_resource type="PackedScene" path="res://scenes/buildings/capela.tscn" id="7_capela"]
+[ext_resource type="PackedScene" path="res://scenes/buildings/casa_interior.tscn" id="8_casa"]
+[ext_resource type="PackedScene" path="res://scenes/buildings/casa_interior_distante.tscn" id="9_casa_dist"]
+[ext_resource type="Script" uid="uid://bkynoj7rsitd" path="res://scripts/buildings_optimizer.gd" id="10_bopt"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_eb6dy"]
 sky_top_color = Color(0.25, 0.3, 0.55, 1)
@@ -77,15 +82,19 @@ environment = SubResource("Environment_a8y0u")
 script = ExtResource("2_tbgi4")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=998521239]
-transform = Transform3D(0.65998316, -0.17858133, 0.72974724, 0, 0.971338, 0.23770262, -0.7512804, -0.15687972, 0.64106673, 0, 0, 0)
-light_color = Color(1, 0.72156864, 0.47058824, 1)
-light_energy = 1.6
+transform = Transform3D(0.669131, -0.415561, 0.616095, 0, 0.829038, 0.559193, -0.743145, -0.374173, 0.554734, 0, 0, 0)
+light_color = Color(1, 0.78, 0.58, 1)
+light_energy = 1.4
 shadow_enabled = true
+shadow_bias = 0.08
+shadow_normal_bias = 1.0
+shadow_contact_shadows_allow = false
 directional_shadow_mode = 1
-directional_shadow_max_distance = 120.0
+directional_shadow_split_1 = 0.35
+directional_shadow_max_distance = 60.0
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=571362106]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8, 18)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -53, 17, -131)
 script = ExtResource("3_player")
 terrain_path = NodePath("../Terrain3D")
 
@@ -98,7 +107,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 
 [node name="Camera3D" type="Camera3D" parent="Player/Head" unique_id=1323142856]
 current = true
-far = 1200.0
+near = 0.32
+far = 320.0
 
 [node name="Terrain3D" type="Terrain3D" parent="." unique_id=721847173 node_paths=PackedStringArray("light_target", "collision_target", "clipmap_target")]
 data_directory = "res://terrain"
@@ -131,3 +141,30 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("5_touch")
 player_path = NodePath("../../Player")
+
+[node name="Buildings" type="Node3D" parent="." unique_id=1898603236]
+script = ExtResource("10_bopt")
+
+[node name="GalegosFarm" parent="Buildings" unique_id=1500864219 instance=ExtResource("6_farm")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -53, 16.8, -156)
+
+[node name="Capela" parent="Buildings" unique_id=1377425071 instance=ExtResource("7_capela")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 11.4, -142)
+
+[node name="CasaProxima1" parent="Buildings" unique_id=1464112965 instance=ExtResource("8_casa")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 38, 11.4, -118)
+
+[node name="CasaProxima2" parent="Buildings" unique_id=563461955 instance=ExtResource("8_casa")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 52, 6.5, -42)
+
+[node name="CasaDistante1" parent="Buildings" unique_id=1689644382 instance=ExtResource("9_casa_dist")]
+transform = Transform3D(-0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, -0.707107, 135, 11.5, 130)
+
+[node name="CasaDistante2" parent="Buildings" unique_id=1717324643 instance=ExtResource("9_casa_dist")]
+transform = Transform3D(-0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, -0.707107, -140, 11.5, 125)
+
+[node name="CasaDistante3" parent="Buildings" unique_id=1706472088 instance=ExtResource("9_casa_dist")]
+transform = Transform3D(0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866025, 140, 14, -125)
+
+[node name="CasaDistante4" parent="Buildings" unique_id=1239651676 instance=ExtResource("9_casa_dist")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -155, 9, 15)

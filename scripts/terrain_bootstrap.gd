@@ -11,6 +11,17 @@ const HEIGHTMAP_RANGE := Vector2(0.0, 90.0)
 const WATER_LEVEL := 3.2
 const LIGHTWEIGHT_SHADER_PATH := "res://assets/shaders/terrain_lightweight.gdshader"
 
+const BUILDING_CLEAR_ZONES: Array = [
+	[Vector2(-53.0, -156.0), 27.0],  # Galego's Farm
+	[Vector2(20.0, -142.0), 14.0],   # Capela
+	[Vector2(38.0, -118.0), 13.0],   # Casa próxima 1
+	[Vector2(52.0, -42.0), 14.0],    # Casa próxima 2
+	[Vector2(135.0, 130.0), 13.0],   # Casa distante 1
+	[Vector2(-140.0, 125.0), 13.0],  # Casa distante 2
+	[Vector2(140.0, -125.0), 13.0],  # Casa distante 3
+	[Vector2(-155.0, 15.0), 13.0],   # Casa distante 4
+]
+
 const GRASS_BLADE_TEX := "res://assets/textures/foliage/grass_blades_albedo.png"
 const LEAF_CLUSTER_TEX := "res://assets/textures/foliage/leaf_cluster_albedo.png"
 const BARK_TEX := "res://assets/textures/foliage/bark_albedo.png"
@@ -22,6 +33,7 @@ func _ready() -> void:
 	free_editor_textures = false
 	collision_mode = Terrain3DCollision.DYNAMIC_GAME
 	tessellation_level = 0
+	cast_shadows = RenderingServer.SHADOW_CASTING_SETTING_OFF
 
 	if material != null:
 		material.max_regions = Terrain3DMaterial.MAX_REGIONS_64
@@ -83,11 +95,35 @@ func _build_stage1_colormap(width: int, height: int) -> Image:
 			var wx := float(px) - half_w
 			var c := grass_tint
 
-			# Platô da Galego's Farm em (0, 18)
-			var farm_dist := Vector2(wx, wz - 18.0).length()
-			if farm_dist < 30.0:
-				var t := clampf((farm_dist - 22.0) / 8.0, 0.0, 1.0)
+			# Platô da Galego's Farm em (-53, -156)
+			var farm_dist := Vector2(wx + 53.0, wz + 156.0).length()
+			if farm_dist < 28.0:
+				var t := clampf((farm_dist - 20.0) / 8.0, 0.0, 1.0)
 				c = farm_tint.lerp(c, t)
+
+			# Estrada de terra da porteira (-53, -134) até a rodovia (-53, -23.14)
+			if wz >= -135.0 and wz <= -22.0:
+				var dirt_dist := absf(wx + 53.0)
+				if dirt_dist < 8.5:
+					var t := clampf((dirt_dist - 3.8) / 4.7, 0.0, 1.0)
+					c = shoulder_tint.lerp(c, t)
+
+			# Estradinha da Casa Próxima 1 (38, -108) até a rodovia (38, -10.6)
+			if wz >= -109.0 and wz <= -10.0:
+				var dirt2_dist := absf(wx - 38.0)
+				if dirt2_dist < 6.5:
+					var t := clampf((dirt2_dist - 2.8) / 3.7, 0.0, 1.0)
+					c = shoulder_tint.lerp(c, t)
+
+			# Platôs da vizinhança e casas distantes
+			for zone in BUILDING_CLEAR_ZONES:
+				var z_pos: Vector2 = zone[0]
+				if z_pos.is_equal_approx(Vector2(-53.0, -156.0)):
+					continue
+				var b_dist := Vector2(wx - z_pos.x, wz - z_pos.y).length()
+				if b_dist < 13.0:
+					var t := clampf((b_dist - 8.0) / 5.0, 0.0, 1.0)
+					c = farm_tint.lerp(c, t)
 
 			# Traçado da Rodovia
 			var road_dist := absf(wz - _road_center_z(wx))
@@ -141,7 +177,14 @@ func _river_center_z(wx: float) -> float:
 
 
 func _is_cleared_zone(wx: float, wz: float, margin: float = 0.0) -> bool:
-	if Vector2(wx, wz - 18.0).length() < (30.0 + margin):
+	for zone in BUILDING_CLEAR_ZONES:
+		var z_pos: Vector2 = zone[0]
+		var z_radius: float = zone[1]
+		if Vector2(wx - z_pos.x, wz - z_pos.y).length() < (z_radius + margin):
+			return true
+	if wz >= -136.0 and wz <= -22.0 and absf(wx + 53.0) < (6.5 + margin):
+		return true
+	if wz >= -110.0 and wz <= -10.0 and absf(wx - 38.0) < (5.5 + margin):
 		return true
 	if absf(wz - _road_center_z(wx)) < (11.0 + margin):
 		return true
@@ -293,7 +336,7 @@ func _setup_realistic_trees() -> void:
 	var trunk_mesh := _build_tree_trunk_mesh()
 	var canopy_mesh := _build_tree_canopy_mesh()
 	_add_multimesh_child("TreeTrunks", trunk_mesh, tree_xforms, 260.0, true)
-	_add_multimesh_child("TreeCanopies", canopy_mesh, tree_xforms, 260.0, true)
+	_add_multimesh_child("TreeCanopies", canopy_mesh, tree_xforms, 260.0, false)
 
 
 func _build_tree_trunk_mesh() -> ArrayMesh:

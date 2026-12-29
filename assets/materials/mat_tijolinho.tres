@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" load_steps=3 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/tijolinho/brick_wall_001/brick_wall_001_diffuse_1k.jpg" id="1_diff"]
+[ext_resource type="Texture2D" path="res://assets/textures/tijolinho/brick_wall_001/brick_wall_001_nor_gl_1k.jpg" id="2_nor"]
+
+[resource]
+albedo_texture = ExtResource("1_diff")
+roughness = 0.88
+normal_enabled = true
+normal_texture = ExtResource("2_nor")
+uv1_scale = Vector3(0.65, 0.65, 0.65)
+uv1_triplanar = true
+uv1_world_triplanar = true

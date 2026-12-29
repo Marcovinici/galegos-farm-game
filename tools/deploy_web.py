@@ -111,16 +111,8 @@ def push_gh_pages(branch: str, remote: str, message: str) -> None:
 
         try:
             if branch_exists:
-                run(["git", "worktree", "add", "-f", str(wt_path), branch])
-                for existing in wt_path.iterdir():
-                    if existing.name == ".git":
-                        continue
-                    if existing.is_dir():
-                        shutil.rmtree(existing)
-                    else:
-                        existing.unlink()
-            else:
-                run(["git", "worktree", "add", "--orphan", "-b", branch, str(wt_path)])
+                run(["git", "branch", "-D", branch])
+            run(["git", "worktree", "add", "--orphan", "-b", branch, str(wt_path)])
 
             for src in BUILD_WEB.iterdir():
                 dst = wt_path / src.name

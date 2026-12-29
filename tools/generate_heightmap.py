@@ -94,6 +94,30 @@ def _ridged_fbm(
     return total / norm
 
 
+def _apply_dirt_road(
+    height_m: np.ndarray,
+    xx_m: np.ndarray,
+    zz_m: np.ndarray,
+    x_center: float,
+    z_start: float,
+    z_end: float,
+    h_start: float,
+    h_end: float,
+    half_w: float,
+    blend_w: float,
+) -> np.ndarray:
+    t = np.clip((zz_m - z_start) / (z_end - z_start), 0.0, 1.0)
+    target_h = h_start * (1.0 - t) + h_end * t
+    in_z = (zz_m >= z_start - 2.0) & (zz_m <= z_end + 1.5)
+    x_dist = np.abs(xx_m - x_center)
+    mask = np.where(in_z, 1.0 - _smoothstep(half_w, blend_w, x_dist), 0.0)
+    end_fade = _smoothstep(z_start - 4.0, z_start + 2.0, zz_m) * (
+        1.0 - _smoothstep(z_end - 2.0, z_end + 2.0, zz_m)
+    )
+    mask = mask * end_fade
+    return height_m * (1.0 - mask) + target_h * mask
+
+
 def generate_heightmap(
     size: int,
     seed: int,
@@ -136,18 +160,41 @@ def generate_heightmap(
     height_m += hill_mask * (hills_noise * hill_height)
     height_m += mountain_mask * (mountains_noise * mountain_height * back_bias)
 
-    # 1. Platô da Galego's Farm: área plana em (0, 18) para casa, alpendre, piscina e churrasqueira
-    farm_dist = np.sqrt((xx_m - 0.0) ** 2 + (zz_m - 18.0) ** 2)
-    farm_mask = 1.0 - _smoothstep(24.0, 40.0, farm_dist)
-    height_m = height_m * (1.0 - farm_mask) + 6.5 * farm_mask
+    # 1. Platô da Galego's Farm em (-53, -156) a 16.8 m
+    farm_dist = np.sqrt((xx_m + 53.0) ** 2 + (zz_m + 156.0) ** 2)
+    farm_mask = 1.0 - _smoothstep(24.0, 38.0, farm_dist)
+    height_m = height_m * (1.0 - farm_mask) + 16.8 * farm_mask
 
-    # 2. Traçado da Rodovia: faixa plana cortando o mapa em frente à Galego's Farm
+    # 2. Traçado da Rodovia: faixa plana cortando o mapa
     road_z = -16.0 + 10.0 * np.sin(xx_m * 0.015)
     road_dist = np.abs(zz_m - road_z)
     road_mask = 1.0 - _smoothstep(5.5, 13.5, road_dist)
     height_m = height_m * (1.0 - road_mask) + 6.0 * road_mask
 
-    # 3. Leito do Rio: canal sinuoso cortando o mapa ao sul da Galego's Farm (nível da água em 3.2 m)
+    # 3. Estradas de terra: da Galego's Farm (-53, -134 -> -23.14) e da Casa Próxima 1 (38, -108 -> -10.6)
+    height_m = _apply_dirt_road(
+        height_m, xx_m, zz_m, -53.0, -134.0, -23.14, 16.8, 6.0, 4.0, 9.5
+    )
+    height_m = _apply_dirt_road(
+        height_m, xx_m, zz_m, 38.0, -108.0, -10.60, 11.4, 6.0, 3.0, 7.5
+    )
+
+    # 4. Platôs da vizinhança próxima (Capela e 2 casas próximas) e 4 casas distantes
+    building_pads = [
+        (20.0, -142.0, 11.4, 12.0, 20.0),  # Capela
+        (38.0, -118.0, 11.4, 11.0, 19.0),  # Casa próxima 1 (à frente direita da capela)
+        (52.0, -42.0, 6.5, 12.0, 20.0),    # Casa próxima 2
+        (135.0, 130.0, 11.5, 11.0, 19.0),  # Casa distante 1
+        (-140.0, 125.0, 11.5, 11.0, 19.0), # Casa distante 2
+        (140.0, -125.0, 14.0, 11.0, 19.0), # Casa distante 3
+        (-155.0, 15.0, 9.0, 11.0, 19.0),   # Casa distante 4
+    ]
+    for bx, bz, bh, r_inner, r_outer in building_pads:
+        b_dist = np.sqrt((xx_m - bx) ** 2 + (zz_m - bz) ** 2)
+        b_mask = 1.0 - _smoothstep(r_inner, r_outer, b_dist)
+        height_m = height_m * (1.0 - b_mask) + bh * b_mask
+
+    # 5. Leito do Rio: canal sinuoso cortando o mapa ao sul (nível da água em 3.2 m)
     river_z = 68.0 + 18.0 * np.sin(xx_m * 0.022 + 0.6)
     river_dist = np.abs(zz_m - river_z)
     river_mask = 1.0 - _smoothstep(8.0, 22.0, river_dist)

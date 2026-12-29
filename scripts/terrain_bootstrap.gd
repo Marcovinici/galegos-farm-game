@@ -9,6 +9,7 @@ const HEIGHTMAP_R16 := "res://terrain/heightmap_512.r16"
 const HEIGHTMAP_SIZE := Vector2i(512, 512)
 const HEIGHTMAP_RANGE := Vector2(0.0, 90.0)
 const WATER_LEVEL := 3.2
+const LIGHTWEIGHT_SHADER_PATH := "res://assets/shaders/terrain_lightweight.gdshader"
 
 const GRASS_BLADE_TEX := "res://assets/textures/foliage/grass_blades_albedo.png"
 const LEAF_CLUSTER_TEX := "res://assets/textures/foliage/leaf_cluster_albedo.png"
@@ -20,12 +21,19 @@ const FERN_GLTF := "res://assets/models/fern_02/fern_02_1k.gltf"
 func _ready() -> void:
 	free_editor_textures = false
 	collision_mode = Terrain3DCollision.DYNAMIC_GAME
+	tessellation_level = 0
 
 	if material != null:
+		material.max_regions = Terrain3DMaterial.MAX_REGIONS_64
+		material.displacement_scale = 0.0
 		material.show_checkered = false
 		material.auto_shader_enabled = true
 		material.set_shader_param("auto_slope", 1.5)
 		material.set_shader_param("blend_sharpness", 0.85)
+		var lw_shader := ResourceLoader.load(LIGHTWEIGHT_SHADER_PATH) as Shader
+		if lw_shader != null:
+			material.shader_override = lw_shader
+			material.shader_override_enabled = true
 
 	_import_stage1_terrain()
 	_setup_river_water()
@@ -55,6 +63,8 @@ func _import_stage1_terrain() -> void:
 	var color_img := _build_stage1_colormap(HEIGHTMAP_SIZE.x, HEIGHTMAP_SIZE.y)
 	var origin := Vector3(-HEIGHTMAP_SIZE.x * 0.5, 0.0, -HEIGHTMAP_SIZE.y * 0.5)
 	data.import_images([height_img, null, color_img], origin, 0.0, 1.0)
+	if OS.has_feature("editor") and not OS.has_feature("web"):
+		data.save_directory("res://terrain")
 
 
 func _build_stage1_colormap(width: int, height: int) -> Image:

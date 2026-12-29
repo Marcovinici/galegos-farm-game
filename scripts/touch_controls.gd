@@ -3,12 +3,14 @@ extends Control
 ## Pressione T no desktop para alternar a visualização para testes.
 
 @export var player_path: NodePath
-@export var joystick_radius: float = 64.0
-@export var knob_radius: float = 26.0
+@export var joystick_radius: float = 76.0
+@export var knob_radius: float = 28.0
+@export var deadzone: float = 0.14
 
 var _player: Node = null
 var _move_finger: int = -1
 var _look_finger: int = -1
+var _last_look_pos: Vector2 = Vector2.ZERO
 var _joy_center: Vector2 = Vector2.ZERO
 var _joy_knob: Vector2 = Vector2.ZERO
 var _touch_active: bool = false
@@ -57,16 +59,19 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _handle_screen_touch(event: InputEventScreenTouch) -> void:
-	var half_x := get_viewport_rect().size.x * 0.5
+	var split_x := get_viewport_rect().size.x * 0.38
 	if event.pressed:
-		if event.position.x < half_x and _move_finger == -1:
+		if event.position.x < split_x and _move_finger == -1:
 			_move_finger = event.index
 			_joy_center = event.position
 			_joy_knob = event.position
 			queue_redraw()
-		elif event.position.x >= half_x and _look_finger == -1:
+			get_viewport().set_input_as_handled()
+		elif event.position.x >= split_x and _look_finger == -1:
 			if not _is_over_action_buttons(event.position):
 				_look_finger = event.index
+				_last_look_pos = event.position
+				get_viewport().set_input_as_handled()
 	else:
 		if event.index == _move_finger:
 			_move_finger = -1
@@ -74,8 +79,10 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 			if _player != null and _player.has_method("set_touch_move"):
 				_player.set_touch_move(Vector2.ZERO)
 			queue_redraw()
+			get_viewport().set_input_as_handled()
 		elif event.index == _look_finger:
 			_look_finger = -1
+			get_viewport().set_input_as_handled()
 
 
 func _handle_screen_drag(event: InputEventScreenDrag) -> void:
@@ -85,11 +92,24 @@ func _handle_screen_drag(event: InputEventScreenDrag) -> void:
 			offset = offset.normalized() * joystick_radius
 		_joy_knob = _joy_center + offset
 		if _player != null and _player.has_method("set_touch_move"):
-			_player.set_touch_move(offset / joystick_radius)
+			var raw := offset / joystick_radius
+			var mag := raw.length()
+			if mag < deadzone:
+				_player.set_touch_move(Vector2.ZERO)
+			else:
+				var scaled_mag := pow((mag - deadzone) / (1.0 - deadzone), 1.4)
+				_player.set_touch_move(raw.normalized() * clampf(scaled_mag, 0.0, 1.0))
 		queue_redraw()
+		get_viewport().set_input_as_handled()
 	elif event.index == _look_finger:
-		if _player != null and _player.has_method("add_touch_look"):
-			_player.add_touch_look(event.relative)
+		var raw_delta := event.position - _last_look_pos
+		_last_look_pos = event.position
+		var vp_h := maxf(get_viewport_rect().size.y, 300.0)
+		var norm_delta := raw_delta / vp_h
+		# Descarta saltos anômalos de índice de toque no navegador mobile
+		if norm_delta.length() <= 0.15 and _player != null and _player.has_method("add_touch_look"):
+			_player.add_touch_look(norm_delta)
+		get_viewport().set_input_as_handled()
 
 
 func _draw() -> void:

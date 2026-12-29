@@ -5,7 +5,7 @@ extends CharacterBody3D
 @export var sprint_speed: float = 11.0
 @export var jump_velocity: float = 5.5
 @export var mouse_sensitivity: float = 0.0024
-@export var touch_look_sensitivity: float = 0.0045
+@export var touch_look_sensitivity: float = 0.9
 @export var terrain_path: NodePath
 
 @onready var _head: Node3D = $Head
@@ -75,8 +75,9 @@ func set_touch_move(vec: Vector2) -> void:
 	_touch_move = vec
 
 
-func add_touch_look(delta: Vector2) -> void:
-	_apply_look(-delta.x * touch_look_sensitivity, -delta.y * touch_look_sensitivity)
+func add_touch_look(norm_delta: Vector2) -> void:
+	var clamped := norm_delta.limit_length(0.12)
+	_apply_look(-clamped.x * touch_look_sensitivity, -clamped.y * touch_look_sensitivity)
 
 
 func trigger_touch_jump() -> void:

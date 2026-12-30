@@ -1,13 +1,11 @@
 [gd_resource type="StandardMaterial3D" format=3 uid="uid://hs3eu0efcl7d"]
 
 [ext_resource type="Texture2D" uid="uid://bcqtdc38bf536" path="res://assets/textures/madeira/brown_planks_03/brown_planks_03_diff_1k.jpg" id="1_ug04f"]
-[ext_resource type="Texture2D" uid="uid://cuwk8ds8g5e67" path="res://assets/textures/madeira/brown_planks_03/brown_planks_03_nor_gl_1k.jpg" id="2_76dbr"]
 [ext_resource type="Texture2D" uid="uid://dx52v77mg7ald" path="res://assets/textures/madeira/brown_planks_03/brown_planks_03_rough_1k.jpg" id="3_008qn"]
 
 [resource]
 albedo_texture = ExtResource("1_ug04f")
 roughness_texture = ExtResource("3_008qn")
-normal_texture = ExtResource("2_76dbr")
 uv1_scale = Vector3(0.55, 0.55, 0.55)
 uv1_triplanar = true
 uv1_world_triplanar = true

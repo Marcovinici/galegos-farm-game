@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/remote_player.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/models/player_avatar/player_avatar.glb" id="2_avatar"]
+
+[node name="RemotePlayer" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="AvatarPivot" type="Node3D" parent="."]
+
+[node name="AvatarModel" parent="AvatarPivot" instance=ExtResource("2_avatar")]
+
+[node name="NameLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.08, 0)
+billboard = 1
+text = "Jogador"
+font_size = 32
+outline_size = 10
+pixel_size = 0.0045
+modulate = Color(1, 1, 1, 0.95)
+outline_modulate = Color(0.05, 0.08, 0.12, 0.92)

@@ -1,16 +1,19 @@
 extends Control
 ## Controles touch simples para dispositivos móveis (joystick virtual + giro de câmera + Pular/Subir, Mergulhar e Correr).
-## Pressione T no desktop para alternar a visualização para testes.
+## Oculto automaticamente enquanto o menu inicial está aberto; pressione T no desktop durante o jogo para testes.
 
 @export var player_path: NodePath
+@export var room_hud_path: NodePath = NodePath("../RoomHUD")
 @export var joystick_radius: float = 76.0
 @export var knob_radius: float = 28.0
 @export var deadzone: float = 0.14
 
 var _player: Node = null
+var _room_hud: Node = null
 var _move_finger: int = -1
 var _look_finger: int = -1
 var _last_look_pos: Vector2 = Vector2.ZERO
+var _look_skip_first_drag: bool = false
 var _joy_center: Vector2 = Vector2.ZERO
 var _joy_knob: Vector2 = Vector2.ZERO
 var _touch_active: bool = false
@@ -25,15 +28,18 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not player_path.is_empty():
 		_player = get_node_or_null(player_path)
+	if not room_hud_path.is_empty():
+		_room_hud = get_node_or_null(room_hud_path)
 
 	_create_action_buttons()
 	_update_joystick_home()
 
 	_touch_active = EnvironmentSkyLoader.is_mobile_profile()
-	visible = _touch_active
+	_refresh_visibility()
 
 
 func _process(_delta: float) -> void:
+	_refresh_visibility()
 	if not visible or _player == null or not _player.has_method("is_swimming"):
 		return
 	var swimming: bool = _player.is_swimming()
@@ -49,6 +55,19 @@ func _process(_delta: float) -> void:
 				_player.set_touch_dive(false)
 
 
+func _refresh_visibility() -> void:
+	var gameplay_on := false
+	if _player != null and _player.has_method("is_controls_enabled"):
+		gameplay_on = _player.is_controls_enabled()
+	var should_show := _touch_active and gameplay_on
+	if visible and not should_show:
+		_move_finger = -1
+		_look_finger = -1
+		_look_skip_first_drag = false
+		_update_joystick_home()
+	visible = should_show
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_update_joystick_home()
@@ -56,15 +75,16 @@ func _notification(what: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
-		_touch_active = not _touch_active
-		visible = _touch_active
-		if not visible and _player != null:
-			if _player.has_method("set_touch_move"):
-				_player.set_touch_move(Vector2.ZERO)
-			if _player.has_method("set_touch_ascend"):
-				_player.set_touch_ascend(false)
-			if _player.has_method("set_touch_dive"):
-				_player.set_touch_dive(false)
+		if _player != null and _player.has_method("is_controls_enabled") and _player.is_controls_enabled():
+			_touch_active = not _touch_active
+			_refresh_visibility()
+			if not visible and _player != null:
+				if _player.has_method("set_touch_move"):
+					_player.set_touch_move(Vector2.ZERO)
+				if _player.has_method("set_touch_ascend"):
+					_player.set_touch_ascend(false)
+				if _player.has_method("set_touch_dive"):
+					_player.set_touch_dive(false)
 		return
 
 	if not visible:
@@ -79,6 +99,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 	var split_x := get_viewport_rect().size.x * 0.38
 	if event.pressed:
+		if _is_over_action_buttons(event.position):
+			return
 		if event.position.x < split_x and _move_finger == -1:
 			_move_finger = event.index
 			_joy_center = event.position
@@ -86,10 +108,10 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 			queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif event.position.x >= split_x and _look_finger == -1:
-			if not _is_over_action_buttons(event.position):
-				_look_finger = event.index
-				_last_look_pos = event.position
-				get_viewport().set_input_as_handled()
+			_look_finger = event.index
+			_last_look_pos = event.position
+			_look_skip_first_drag = true
+			get_viewport().set_input_as_handled()
 	else:
 		if event.index == _move_finger:
 			_move_finger = -1
@@ -100,6 +122,7 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.index == _look_finger:
 			_look_finger = -1
+			_look_skip_first_drag = false
 			get_viewport().set_input_as_handled()
 
 
@@ -124,8 +147,14 @@ func _handle_screen_drag(event: InputEventScreenDrag) -> void:
 		_last_look_pos = event.position
 		var vp_h := maxf(get_viewport_rect().size.y, 300.0)
 		var norm_delta := raw_delta / vp_h
-		# Descarta saltos anômalos de índice de toque no navegador mobile
-		if norm_delta.length() <= 0.15 and _player != null and _player.has_method("add_touch_look"):
+		if _look_skip_first_drag:
+			_look_skip_first_drag = false
+			# Descarta salto inicial de toque ao encostar/trocar o dedo na tela
+			if norm_delta.length() > 0.055:
+				get_viewport().set_input_as_handled()
+				return
+		# Filtro contra saltos bruscos de múltiplos toques no navegador mobile
+		if norm_delta.length() <= 0.22 and _player != null and _player.has_method("add_touch_look"):
 			_player.add_touch_look(norm_delta)
 		get_viewport().set_input_as_handled()
 
@@ -217,5 +246,7 @@ func _is_over_action_buttons(pos: Vector2) -> bool:
 	if _jump_btn.get_global_rect().has_point(pos) or _sprint_btn.get_global_rect().has_point(pos):
 		return true
 	if _dive_btn.visible and _dive_btn.get_global_rect().has_point(pos):
+		return true
+	if _room_hud != null and _room_hud.has_method("is_point_over_hud") and _room_hud.is_point_over_hud(pos):
 		return true
 	return false

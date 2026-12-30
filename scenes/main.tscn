@@ -10,6 +10,13 @@
 [ext_resource type="PackedScene" path="res://scenes/buildings/casa_interior.tscn" id="8_casa"]
 [ext_resource type="PackedScene" path="res://scenes/buildings/casa_interior_distante.tscn" id="9_casa_dist"]
 [ext_resource type="Script" uid="uid://bkynoj7rsitd" path="res://scripts/buildings_optimizer.gd" id="10_bopt"]
+[ext_resource type="Script" path="res://scripts/network_manager.gd" id="11_net"]
+[ext_resource type="Script" path="res://scripts/menu_camera.gd" id="12_mcam"]
+[ext_resource type="Script" path="res://scripts/main_menu.gd" id="13_menu"]
+[ext_resource type="Script" path="res://scripts/room_hud.gd" id="14_rhud"]
+[ext_resource type="PackedScene" path="res://assets/models/player_avatar/player_avatar.glb" id="15_avatar"]
+[ext_resource type="Script" path="res://scripts/player_survival.gd" id="16_surv"]
+[ext_resource type="Script" path="res://scripts/survival_hud.gd" id="17_shud"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_eb6dy"]
 sky_top_color = Color(0.24, 0.52, 0.86, 1)
@@ -112,9 +119,30 @@ shape = SubResource("CapsuleShape3D_player")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 
 [node name="Camera3D" type="Camera3D" parent="Player/Head" unique_id=1323142856]
+current = false
+near = 0.25
+far = 360.0
+
+[node name="LocalAvatar" parent="Player" instance=ExtResource("15_avatar")]
+visible = false
+
+[node name="Survival" type="Node" parent="Player"]
+script = ExtResource("16_surv")
+
+[node name="MenuCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -41, 23.2, -123)
 current = true
 near = 0.25
 far = 360.0
+script = ExtResource("12_mcam")
+
+[node name="NetworkManager" type="Node" parent="."]
+script = ExtResource("11_net")
+local_player_path = NodePath("../Player")
+remote_players_root_path = NodePath("../RemotePlayers")
+menu_camera_path = NodePath("../MenuCamera")
+
+[node name="RemotePlayers" type="Node3D" parent="."]
 
 [node name="Terrain3D" type="Terrain3D" parent="." unique_id=721847173 node_paths=PackedStringArray("light_target", "collision_target", "clipmap_target")]
 data_directory = "res://terrain"
@@ -147,6 +175,39 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("5_touch")
 player_path = NodePath("../../Player")
+
+[node name="RoomHUD" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("14_rhud")
+network_manager_path = NodePath("../../NetworkManager")
+
+[node name="SurvivalHUD" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("17_shud")
+player_path = NodePath("../../Player")
+network_manager_path = NodePath("../../NetworkManager")
+
+[node name="MainMenu" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("13_menu")
+network_manager_path = NodePath("../../NetworkManager")
 
 [node name="Buildings" type="Node3D" parent="." unique_id=1898603236]
 script = ExtResource("10_bopt")

@@ -36,6 +36,11 @@ common/auto_focus_strategy=1
 
 joypads/ignore_joypad_on_unfocused_application=true
 
+[layer_names]
+
+3d_physics/layer_1="World"
+3d_physics/layer_8="PlayerHitbox"
+
 [physics]
 
 3d/physics_engine="Jolt Physics"

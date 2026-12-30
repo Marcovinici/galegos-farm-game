@@ -1,13 +1,11 @@
 [gd_resource type="StandardMaterial3D" format=3 uid="uid://pge7w6y4dnqf"]
 
 [ext_resource type="Texture2D" uid="uid://dykbbqpyviwkq" path="res://assets/textures/piso/brown_floor_tiles/brown_floor_tiles_diff_1k.jpg" id="1_7sht5"]
-[ext_resource type="Texture2D" uid="uid://c5mhxy5ea7psv" path="res://assets/textures/piso/brown_floor_tiles/brown_floor_tiles_nor_gl_1k.jpg" id="2_bbe0m"]
 [ext_resource type="Texture2D" uid="uid://4lu44fxhg6u1" path="res://assets/textures/piso/brown_floor_tiles/brown_floor_tiles_rough_1k.jpg" id="3_gbkby"]
 
 [resource]
 albedo_texture = ExtResource("1_7sht5")
 roughness_texture = ExtResource("3_gbkby")
-normal_texture = ExtResource("2_bbe0m")
 uv1_scale = Vector3(0.55, 0.55, 0.55)
 uv1_triplanar = true
 uv1_world_triplanar = true

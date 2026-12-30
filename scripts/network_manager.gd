@@ -64,9 +64,11 @@ var _sb_next_peer_id: int = 2
 var _sb_token_to_peer: Dictionary = {}
 var _local_peer_id: int = 1
 
-# Estado dos jogadores na sala: peer_id -> { "nickname": String, "pos": Vector3, "yaw": float, "pitch": float, "state": int }
+# Estado dos jogadores na sala: peer_id -> { "nickname", "pos", "yaw", "pitch", "state", "level", "hp", "alive", "has_shotgun" }
 var _players_info: Dictionary = {}
 var _remote_nodes: Dictionary = {} # peer_id -> RemotePlayer
+var _world_bbq_states: Dictionary = {} # bbq_id -> bool
+var _world_seat_occupants: Dictionary = {} # bench_id -> peer_id
 var _sync_accum: float = 0.0
 var _sync_interval: float = 1.0 / SignalingConfig.SYNC_RATE_HZ
 
@@ -648,6 +650,7 @@ func _on_mp_peer_disconnected(peer_id: int) -> void:
 	print("[NetworkManager] Peer desconectado: %d" % peer_id)
 	_cleanup_rtc_peer(peer_id)
 	if is_host:
+		_release_seats_of_peer(peer_id)
 		if _players_info.has(peer_id):
 			_players_info.erase(peer_id)
 			_despawn_remote_player(peer_id)
@@ -697,11 +700,12 @@ func _rpc_register_player(nickname: String) -> void:
 	var spawn_pos := _get_spawn_position(spawn_idx)
 	_players_info[sender_id] = _make_player_entry(clean_name, spawn_pos)
 
-	# Envia ao novo cliente o spawn dele + todos os jogadores já existentes na sala
+	# Envia ao novo cliente o spawn dele + todos os jogadores já existentes na sala + estado do cenário
 	_rpc_welcome_client.rpc_id(sender_id, room_code, spawn_pos, _players_info)
+	_rpc_sync_world_interactions.rpc_id(sender_id, _world_bbq_states, _world_seat_occupants)
 
 	# Spawna o novo jogador no Host e anuncia aos demais clientes
-	_spawn_remote_player(sender_id, clean_name, spawn_pos, 1, true)
+	_spawn_remote_player(sender_id, clean_name, spawn_pos, 1, true, false)
 	for existing_id in _players_info.keys():
 		if existing_id != 1 and existing_id != sender_id:
 			_rpc_spawn_player.rpc_id(existing_id, sender_id, clean_name, spawn_pos, 1)
@@ -730,7 +734,8 @@ func _rpc_welcome_client(confirmed_code: String, my_spawn: Vector3, roster: Dict
 			str(info.get("nickname", "Jogador")),
 			info.get("pos", _get_spawn_position(0)),
 			int(info.get("level", 1)),
-			bool(info.get("alive", true))
+			bool(info.get("alive", true)),
+			bool(info.get("has_shotgun", false))
 		)
 
 	room_entered.emit(room_code, false, active_transport)
@@ -883,10 +888,10 @@ func request_damage_peer(target_peer_id: int, amount: float, cause: String = "Da
 	if amount <= 0.0:
 		return
 	var my_id := get_local_peer_id()
-	if session_mode != SessionMode.MULTIPLAYER or target_peer_id == my_id:
+	if target_peer_id == my_id:
 		_apply_local_damage(amount, cause)
 		return
-	if multiplayer.multiplayer_peer == null:
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
 		return
 	if is_host:
 		if _players_info.has(target_peer_id):
@@ -918,6 +923,8 @@ func notify_local_death(cause: String) -> void:
 		_players_info[my_id]["level"] = 1
 		_players_info[my_id]["hp"] = 0.0
 		_players_info[my_id]["alive"] = false
+		_players_info[my_id]["has_shotgun"] = false
+	_release_seats_of_peer(my_id)
 	_emit_roster_updated()
 
 	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
@@ -926,6 +933,7 @@ func notify_local_death(cause: String) -> void:
 		if _players_info.size() > 1:
 			_rpc_player_died.rpc(1, local_nickname, cause)
 			_rpc_player_status_updated.rpc(1, 1, false)
+			_rpc_player_equipment.rpc(1, false)
 	else:
 		_rpc_report_death.rpc_id(1, cause)
 
@@ -1015,7 +1023,10 @@ func _rpc_report_death(cause: String) -> void:
 	_players_info[sender_id]["level"] = 1
 	_players_info[sender_id]["hp"] = 0.0
 	_players_info[sender_id]["alive"] = false
+	_players_info[sender_id]["has_shotgun"] = false
+	_release_seats_of_peer(sender_id)
 	_apply_remote_status(sender_id, 1, false)
+	_apply_remote_equipment(sender_id, false)
 	_emit_roster_updated()
 	peer_died_notice.emit(sender_id, nick, cause)
 	for pid_variant in _players_info.keys():
@@ -1023,6 +1034,7 @@ func _rpc_report_death(cause: String) -> void:
 		if pid != 1 and pid != sender_id:
 			_rpc_player_died.rpc_id(pid, sender_id, nick, cause)
 			_rpc_player_status_updated.rpc_id(pid, sender_id, 1, false)
+			_rpc_player_equipment.rpc_id(pid, sender_id, false)
 
 
 @rpc("authority", "reliable")
@@ -1030,8 +1042,10 @@ func _rpc_player_died(peer_id: int, nickname: String, cause: String) -> void:
 	if _players_info.has(peer_id):
 		_players_info[peer_id]["level"] = 1
 		_players_info[peer_id]["alive"] = false
+		_players_info[peer_id]["has_shotgun"] = false
 	if peer_id != get_local_peer_id():
 		_apply_remote_status(peer_id, 1, false)
+		_apply_remote_equipment(peer_id, false)
 		peer_died_notice.emit(peer_id, nickname, cause)
 	_emit_roster_updated()
 
@@ -1076,7 +1090,256 @@ func _make_player_entry(nickname: String, spawn_pos: Vector3, level: int = 1) ->
 		"level": maxi(level, 1),
 		"hp": PlayerSurvival.MAX_HP,
 		"alive": true,
+		"has_shotgun": false,
 	}
+
+
+# ==============================================================================
+# SUBETAPA 5A: INTERAÇÕES DO CENÁRIO (BANCOS, CHURRASQUEIRA E ESPINGARDA)
+# ==============================================================================
+
+func request_sit_bench(bench_id: String) -> void:
+	var bench := WorldInteractions.get_bench(bench_id)
+	if bench == null:
+		return
+	var my_id := get_local_peer_id()
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		_release_seats_of_peer(my_id)
+		_set_bench_occupant_local(bench_id, my_id)
+		if _local_player != null and _local_player.has_method("enter_bench_seat"):
+			_local_player.enter_bench_seat(bench)
+		return
+	if is_host:
+		_host_try_sit_bench(1, bench_id)
+	else:
+		_rpc_request_sit_bench.rpc_id(1, bench_id)
+
+
+func request_stand_bench(bench_id: String) -> void:
+	var my_id := get_local_peer_id()
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		if int(_world_seat_occupants.get(bench_id, 0)) == my_id:
+			_set_bench_occupant_local(bench_id, 0)
+		return
+	if is_host:
+		if int(_world_seat_occupants.get(bench_id, 0)) == 1:
+			_set_bench_occupant_local(bench_id, 0)
+			if _players_info.size() > 1:
+				_rpc_seat_state.rpc(bench_id, 0)
+	else:
+		_rpc_request_stand_bench.rpc_id(1, bench_id)
+
+
+func request_toggle_bbq(bbq_id: String) -> void:
+	var bbq := WorldInteractions.get_bbq(bbq_id)
+	if bbq == null:
+		return
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		var next_lit := not bbq.is_lit
+		_world_bbq_states[bbq_id] = next_lit
+		bbq.set_lit(next_lit)
+		return
+	if is_host:
+		var next_lit := not bool(_world_bbq_states.get(bbq_id, bbq.is_lit))
+		_world_bbq_states[bbq_id] = next_lit
+		bbq.set_lit(next_lit)
+		if _players_info.size() > 1:
+			_rpc_bbq_state.rpc(bbq_id, next_lit)
+	else:
+		_rpc_request_toggle_bbq.rpc_id(1, bbq_id)
+
+
+func notify_local_equipment(has_shotgun: bool) -> void:
+	var my_id := get_local_peer_id()
+	if _players_info.has(my_id):
+		_players_info[my_id]["has_shotgun"] = has_shotgun
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		return
+	if is_host:
+		if _players_info.size() > 1:
+			_rpc_player_equipment.rpc(1, has_shotgun)
+	else:
+		_rpc_report_equipment.rpc_id(1, has_shotgun)
+
+
+func notify_local_shot(muzzle_pos: Vector3, hit_pos: Vector3) -> void:
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		return
+	if is_host:
+		if _players_info.size() > 1:
+			_rpc_player_shot.rpc(1, muzzle_pos, hit_pos)
+	else:
+		_rpc_report_shot.rpc_id(1, muzzle_pos, hit_pos)
+
+
+func _host_try_sit_bench(peer_id: int, bench_id: String) -> void:
+	var bench := WorldInteractions.get_bench(bench_id)
+	if bench == null:
+		return
+	var cur := int(_world_seat_occupants.get(bench_id, 0))
+	if cur > 0 and cur != peer_id:
+		return
+	_release_seats_of_peer(peer_id)
+	_set_bench_occupant_local(bench_id, peer_id)
+	if peer_id == 1 and _local_player != null and _local_player.has_method("enter_bench_seat"):
+		_local_player.enter_bench_seat(bench)
+	if _players_info.size() > 1:
+		_rpc_seat_state.rpc(bench_id, peer_id)
+
+
+func _release_seats_of_peer(peer_id: int) -> void:
+	if peer_id <= 0:
+		return
+	for bench_id_variant in _world_seat_occupants.keys():
+		var bench_id := str(bench_id_variant)
+		if int(_world_seat_occupants[bench_id]) == peer_id:
+			_set_bench_occupant_local(bench_id, 0)
+			if is_host and session_mode == SessionMode.MULTIPLAYER and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+				_rpc_seat_state.rpc(bench_id, 0)
+
+
+func _set_bench_occupant_local(bench_id: String, peer_id: int) -> void:
+	if peer_id <= 0:
+		_world_seat_occupants.erase(bench_id)
+	else:
+		_world_seat_occupants[bench_id] = peer_id
+	var bench := WorldInteractions.get_bench(bench_id)
+	if bench != null:
+		bench.set_occupant(peer_id)
+
+
+func _reset_world_interactions_visuals() -> void:
+	_world_bbq_states.clear()
+	_world_seat_occupants.clear()
+	for bbq in WorldInteractions.get_all_bbqs().values():
+		if is_instance_valid(bbq) and bbq is InteractiveBBQ:
+			(bbq as InteractiveBBQ).set_lit(false)
+	for bench in WorldInteractions.get_all_benches().values():
+		if is_instance_valid(bench) and bench is InteractiveBench:
+			(bench as InteractiveBench).set_occupant(0)
+
+
+@rpc("authority", "reliable")
+func _rpc_sync_world_interactions(bbq_states: Dictionary, seat_occupants: Dictionary) -> void:
+	_reset_world_interactions_visuals()
+	for bbq_id_v in bbq_states.keys():
+		var bbq_id := str(bbq_id_v)
+		var lit := bool(bbq_states[bbq_id_v])
+		_world_bbq_states[bbq_id] = lit
+		var bbq := WorldInteractions.get_bbq(bbq_id)
+		if bbq != null:
+			bbq.set_lit(lit)
+	for bench_id_v in seat_occupants.keys():
+		var bench_id := str(bench_id_v)
+		var pid := int(seat_occupants[bench_id_v])
+		_set_bench_occupant_local(bench_id, pid)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_sit_bench(bench_id: String) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if not _players_info.has(sender_id):
+		return
+	_host_try_sit_bench(sender_id, bench_id)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_stand_bench(bench_id: String) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if int(_world_seat_occupants.get(bench_id, 0)) == sender_id:
+		_set_bench_occupant_local(bench_id, 0)
+		if _players_info.size() > 1:
+			_rpc_seat_state.rpc(bench_id, 0)
+
+
+@rpc("authority", "reliable")
+func _rpc_seat_state(bench_id: String, occupant_peer_id: int) -> void:
+	_set_bench_occupant_local(bench_id, occupant_peer_id)
+	if occupant_peer_id == get_local_peer_id() and occupant_peer_id > 0:
+		var bench := WorldInteractions.get_bench(bench_id)
+		if bench != null and _local_player != null and _local_player.has_method("enter_bench_seat"):
+			_local_player.enter_bench_seat(bench)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_toggle_bbq(bbq_id: String) -> void:
+	if not is_host:
+		return
+	var bbq := WorldInteractions.get_bbq(bbq_id)
+	if bbq == null:
+		return
+	var next_lit := not bool(_world_bbq_states.get(bbq_id, bbq.is_lit))
+	_world_bbq_states[bbq_id] = next_lit
+	bbq.set_lit(next_lit)
+	if _players_info.size() > 1:
+		_rpc_bbq_state.rpc(bbq_id, next_lit)
+
+
+@rpc("authority", "reliable")
+func _rpc_bbq_state(bbq_id: String, lit: bool) -> void:
+	_world_bbq_states[bbq_id] = lit
+	var bbq := WorldInteractions.get_bbq(bbq_id)
+	if bbq != null:
+		bbq.set_lit(lit)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_report_equipment(has_shotgun: bool) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if not _players_info.has(sender_id):
+		return
+	_players_info[sender_id]["has_shotgun"] = has_shotgun
+	_apply_remote_equipment(sender_id, has_shotgun)
+	for pid_variant in _players_info.keys():
+		var pid := int(pid_variant)
+		if pid != 1 and pid != sender_id:
+			_rpc_player_equipment.rpc_id(pid, sender_id, has_shotgun)
+
+
+@rpc("authority", "reliable")
+func _rpc_player_equipment(peer_id: int, has_shotgun: bool) -> void:
+	if _players_info.has(peer_id):
+		_players_info[peer_id]["has_shotgun"] = has_shotgun
+	if peer_id != get_local_peer_id():
+		_apply_remote_equipment(peer_id, has_shotgun)
+
+
+@rpc("any_peer", "unreliable")
+func _rpc_report_shot(muzzle_pos: Vector3, hit_pos: Vector3) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if not _players_info.has(sender_id):
+		return
+	_apply_remote_shot(sender_id, muzzle_pos, hit_pos)
+	for pid_variant in _players_info.keys():
+		var pid := int(pid_variant)
+		if pid != 1 and pid != sender_id:
+			_rpc_player_shot.rpc_id(pid, sender_id, muzzle_pos, hit_pos)
+
+
+@rpc("authority", "unreliable")
+func _rpc_player_shot(peer_id: int, muzzle_pos: Vector3, hit_pos: Vector3) -> void:
+	if peer_id != get_local_peer_id():
+		_apply_remote_shot(peer_id, muzzle_pos, hit_pos)
+
+
+func _apply_remote_equipment(peer_id: int, has_shotgun: bool) -> void:
+	var node = _remote_nodes.get(peer_id)
+	if node != null and is_instance_valid(node) and node.has_method("set_has_shotgun"):
+		node.set_has_shotgun(has_shotgun)
+
+
+func _apply_remote_shot(peer_id: int, muzzle_pos: Vector3, hit_pos: Vector3) -> void:
+	var node = _remote_nodes.get(peer_id)
+	if node != null and is_instance_valid(node) and node.has_method("play_remote_shot"):
+		node.play_remote_shot(muzzle_pos, hit_pos)
 
 
 func _emit_roster_updated() -> void:
@@ -1109,18 +1372,18 @@ func _apply_remote_respawn(peer_id: int, spawn_pos: Vector3) -> void:
 # SPAWN / DESPAWN / MENU / CLEANUP
 # ==============================================================================
 
-func _spawn_remote_player(peer_id: int, nickname: String, spawn_pos: Vector3, level: int = 1, alive: bool = true) -> void:
+func _spawn_remote_player(peer_id: int, nickname: String, spawn_pos: Vector3, level: int = 1, alive: bool = true, has_shotgun: bool = false) -> void:
 	if _remote_root == null:
 		return
 	if _remote_nodes.has(peer_id):
 		var existing = _remote_nodes[peer_id]
 		if is_instance_valid(existing):
-			existing.setup(peer_id, nickname, spawn_pos, level, alive)
+			existing.setup(peer_id, nickname, spawn_pos, level, alive, has_shotgun)
 			return
 	var inst := REMOTE_PLAYER_SCENE.instantiate()
 	inst.name = "RemotePlayer_%d" % peer_id
 	_remote_root.add_child(inst)
-	inst.setup(peer_id, nickname, spawn_pos, level, alive)
+	inst.setup(peer_id, nickname, spawn_pos, level, alive, has_shotgun)
 	_remote_nodes[peer_id] = inst
 
 
@@ -1177,6 +1440,7 @@ func _enter_menu_state(notice: String) -> void:
 	active_transport = ""
 	_players_info.clear()
 	_clear_all_remote_players()
+	_reset_world_interactions_visuals()
 
 	if _local_player != null and _local_player.has_method("set_controls_enabled"):
 		_local_player.set_controls_enabled(false)
@@ -1222,6 +1486,7 @@ func _cleanup_network() -> void:
 		_ws = null
 
 	_clear_all_remote_players()
+	_reset_world_interactions_visuals()
 
 
 func _clear_all_remote_players() -> void:

@@ -22,6 +22,9 @@ var _was_swimming: bool = false
 var _jump_btn: Button
 var _sprint_btn: Button
 var _dive_btn: Button
+var _interact_btn: Button
+var _fire_btn: Button
+var _drop_btn: Button
 
 
 func _ready() -> void:
@@ -33,6 +36,12 @@ func _ready() -> void:
 
 	_create_action_buttons()
 	_update_joystick_home()
+
+	if _player != null:
+		if _player.has_signal("interaction_prompt_changed"):
+			_player.interaction_prompt_changed.connect(_on_interaction_prompt_changed)
+		if _player.has_signal("shotgun_state_changed"):
+			_player.shotgun_state_changed.connect(_on_shotgun_state_changed)
 
 	_touch_active = EnvironmentSkyLoader.is_mobile_profile()
 	_refresh_visibility()
@@ -241,11 +250,112 @@ func _create_action_buttons() -> void:
 	)
 	add_child(_dive_btn)
 
+	# Botão dinâmico "Interagir" (aparece somente quando há alvo válido ou sentado)
+	_interact_btn = Button.new()
+	_interact_btn.text = "Interagir"
+	_interact_btn.visible = false
+	_interact_btn.custom_minimum_size = Vector2(140, 48)
+	_interact_btn.anchor_left = 0.5
+	_interact_btn.anchor_top = 1.0
+	_interact_btn.anchor_right = 0.5
+	_interact_btn.anchor_bottom = 1.0
+	_interact_btn.offset_left = -88.0
+	_interact_btn.offset_top = -94.0
+	_interact_btn.offset_right = 88.0
+	_interact_btn.offset_bottom = -44.0
+	_interact_btn.focus_mode = Control.FOCUS_NONE
+	_interact_btn.add_theme_font_size_override("font_size", 14)
+	var istyle := StyleBoxFlat.new()
+	istyle.bg_color = Color(0.14, 0.52, 0.36, 0.90)
+	istyle.border_color = Color(0.84, 0.98, 0.86, 0.65)
+	istyle.set_border_width_all(1)
+	istyle.set_corner_radius_all(10)
+	_interact_btn.add_theme_stylebox_override("normal", istyle)
+	_interact_btn.pressed.connect(func() -> void:
+		if _player != null and _player.has_method("trigger_interact"):
+			_player.trigger_interact()
+	)
+	add_child(_interact_btn)
+
+	# Botão dinâmico "Atirar" (aparece no mobile quando a espingarda está equipada e pronta)
+	_fire_btn = Button.new()
+	_fire_btn.text = "Atirar"
+	_fire_btn.visible = false
+	_fire_btn.custom_minimum_size = Vector2(96, 54)
+	_fire_btn.anchor_left = 1.0
+	_fire_btn.anchor_top = 1.0
+	_fire_btn.anchor_right = 1.0
+	_fire_btn.anchor_bottom = 1.0
+	_fire_btn.offset_left = -232.0
+	_fire_btn.offset_top = -156.0
+	_fire_btn.offset_right = -136.0
+	_fire_btn.offset_bottom = -102.0
+	_fire_btn.focus_mode = Control.FOCUS_NONE
+	_fire_btn.add_theme_font_size_override("font_size", 15)
+	var fstyle := StyleBoxFlat.new()
+	fstyle.bg_color = Color(0.76, 0.24, 0.18, 0.90)
+	fstyle.border_color = Color(1.0, 0.82, 0.65, 0.65)
+	fstyle.set_border_width_all(1)
+	fstyle.set_corner_radius_all(10)
+	_fire_btn.add_theme_stylebox_override("normal", fstyle)
+	_fire_btn.pressed.connect(func() -> void:
+		if _player != null and _player.has_method("trigger_fire_shotgun"):
+			_player.trigger_fire_shotgun()
+	)
+	add_child(_fire_btn)
+
+	# Botão discreto "Soltar" (aparece no mobile quando a espingarda está equipada)
+	_drop_btn = Button.new()
+	_drop_btn.text = "Soltar"
+	_drop_btn.visible = false
+	_drop_btn.custom_minimum_size = Vector2(96, 38)
+	_drop_btn.anchor_left = 1.0
+	_drop_btn.anchor_top = 1.0
+	_drop_btn.anchor_right = 1.0
+	_drop_btn.anchor_bottom = 1.0
+	_drop_btn.offset_left = -232.0
+	_drop_btn.offset_top = -202.0
+	_drop_btn.offset_right = -136.0
+	_drop_btn.offset_bottom = -164.0
+	_drop_btn.focus_mode = Control.FOCUS_NONE
+	_drop_btn.add_theme_font_size_override("font_size", 13)
+	var dstyle := StyleBoxFlat.new()
+	dstyle.bg_color = Color(0.24, 0.28, 0.34, 0.86)
+	dstyle.border_color = Color(0.84, 0.86, 0.90, 0.50)
+	dstyle.set_border_width_all(1)
+	dstyle.set_corner_radius_all(8)
+	_drop_btn.add_theme_stylebox_override("normal", dstyle)
+	_drop_btn.pressed.connect(func() -> void:
+		if _player != null and _player.has_method("drop_shotgun"):
+			_player.drop_shotgun()
+	)
+	add_child(_drop_btn)
+
+
+func _on_interaction_prompt_changed(action_text: String, active: bool) -> void:
+	if _interact_btn == null:
+		return
+	_interact_btn.visible = active and not action_text.is_empty()
+	_interact_btn.text = action_text if _interact_btn.visible else "Interagir"
+
+
+func _on_shotgun_state_changed(equipped: bool, can_fire: bool) -> void:
+	if _fire_btn != null:
+		_fire_btn.visible = equipped and can_fire
+	if _drop_btn != null:
+		_drop_btn.visible = equipped
+
 
 func _is_over_action_buttons(pos: Vector2) -> bool:
 	if _jump_btn.get_global_rect().has_point(pos) or _sprint_btn.get_global_rect().has_point(pos):
 		return true
 	if _dive_btn.visible and _dive_btn.get_global_rect().has_point(pos):
+		return true
+	if _interact_btn != null and _interact_btn.visible and _interact_btn.get_global_rect().has_point(pos):
+		return true
+	if _fire_btn != null and _fire_btn.visible and _fire_btn.get_global_rect().has_point(pos):
+		return true
+	if _drop_btn != null and _drop_btn.visible and _drop_btn.get_global_rect().has_point(pos):
 		return true
 	if _room_hud != null and _room_hud.has_method("is_point_over_hud") and _room_hud.is_point_over_hud(pos):
 		return true

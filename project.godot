@@ -39,6 +39,7 @@ joypads/ignore_joypad_on_unfocused_application=true
 [layer_names]
 
 3d_physics/layer_1="World"
+3d_physics/layer_7="Interactable"
 3d_physics/layer_8="PlayerHitbox"
 
 [physics]

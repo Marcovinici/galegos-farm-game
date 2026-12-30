@@ -17,6 +17,7 @@
 [ext_resource type="PackedScene" path="res://assets/models/player_avatar/player_avatar.glb" id="15_avatar"]
 [ext_resource type="Script" path="res://scripts/player_survival.gd" id="16_surv"]
 [ext_resource type="Script" path="res://scripts/survival_hud.gd" id="17_shud"]
+[ext_resource type="Script" path="res://scripts/interaction_hud.gd" id="18_ihud"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_eb6dy"]
 sky_top_color = Color(0.24, 0.52, 0.86, 1)
@@ -198,6 +199,18 @@ mouse_filter = 2
 script = ExtResource("17_shud")
 player_path = NodePath("../../Player")
 network_manager_path = NodePath("../../NetworkManager")
+
+[node name="InteractionHUD" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("18_ihud")
+player_path = NodePath("../../Player")
+touch_controls_path = NodePath("../TouchControls")
 
 [node name="MainMenu" type="Control" parent="HUD"]
 layout_mode = 3

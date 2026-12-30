@@ -2,23 +2,27 @@ class_name AvatarHelper
 extends RefCounted
 ## Utilitários compartilhados para o avatar 3D (assets/models/player_avatar/player_avatar.glb):
 ## - Desativa normal_enabled nos StandardMaterial3D para evitar artefatos em GL Compatibility
-## - Configura shadows e visibility_range adaptativos (desktop vs. mobile)
-## - Ativa loop contínuo em Idle, Walk e Run no AnimationPlayer
-## - Em Mobile WebGL2 (Android/iOS), pré-assenta poses em ArrayMesh estáticos compartilhados
-##   (sem Skeleton3D/skinning na GPU) para contornar bug do GL Compatibility WebGL2 onde
-##   malhas com Skeleton3D ficam invisíveis em navegadores mobile (Firefox/Chrome Android).
+## - Poses procedurais de Skeleton3D (2-bone IK): sentado real nos bancos (joelhos 90°)
+##   e segurando a espingarda com as duas mãos (em pé, andando, correndo ou sentado)
+## - Em Mobile WebGL2 (Android/iOS), pré-assenta poses estáticas (inclusive sentado e armado)
+##   em ArrayMesh compartilhados sem Skeleton3D na GPU para garantir visibilidade e alto FPS.
 
 const AVATAR_SCENE_PATH := "res://assets/models/player_avatar/player_avatar.glb"
 
-enum AnimState { IDLE = 0, WALK = 1, RUN = 2, SWIM = 3 }
+enum AnimState { IDLE = 0, WALK = 1, RUN = 2, SWIM = 3, SIT = 4 }
 
 const POSE_SPECS := {
-	"Idle": {"count": 4, "fps": 2.2},
-	"Walk": {"count": 10, "fps": 9.8},
-	"Run": {"count": 8, "fps": 11.4},
+	"Idle": {"src": "Idle", "count": 4, "fps": 2.2, "sit": false, "gun": false},
+	"Walk": {"src": "Walk", "count": 8, "fps": 8.0, "sit": false, "gun": false},
+	"Run": {"src": "Run", "count": 8, "fps": 11.4, "sit": false, "gun": false},
+	"Sit": {"src": "Idle", "count": 1, "fps": 1.0, "sit": true, "gun": false},
+	"IdleGun": {"src": "Idle", "count": 2, "fps": 1.6, "sit": false, "gun": true},
+	"WalkGun": {"src": "Walk", "count": 8, "fps": 8.0, "sit": false, "gun": true},
+	"RunGun": {"src": "Run", "count": 6, "fps": 9.0, "sit": false, "gun": true},
+	"SitGun": {"src": "Idle", "count": 1, "fps": 1.0, "sit": true, "gun": true},
 }
 
-static var _pose_frames: Dictionary = {} # anim_name -> Array[ArrayMesh] (podem conter null enquanto assa)
+static var _pose_frames: Dictionary = {} # pose_key -> Array[ArrayMesh]
 static var _pose_transform: Transform3D = Transform3D.IDENTITY
 static var _pose_cache_started: bool = false
 static var _pose_cache_ready: bool = false
@@ -104,16 +108,118 @@ static func attach_region_hitboxes(parent: Node3D, owner_node: Node, peer_id: in
 	return out
 
 
+# ==============================================================================
+# POSES PROCEDURAIS (SENTADO NOS BANCOS + SEGURANDO A ESPINGARDA COM AS DUAS MÃOS)
+# ==============================================================================
+
+static func apply_pose_overrides(skel: Skeleton3D, seated: bool, holding_gun: bool, pitch: float = 0.0) -> void:
+	if skel == null:
+		return
+	if not seated and not holding_gun:
+		return
+
+	if seated:
+		var hips := skel.find_bone("mixamorig_Hips")
+		var l_up := skel.find_bone("mixamorig_LeftUpLeg")
+		var l_leg := skel.find_bone("mixamorig_LeftLeg")
+		var l_foot := skel.find_bone("mixamorig_LeftFoot")
+		var r_up := skel.find_bone("mixamorig_RightUpLeg")
+		var r_leg := skel.find_bone("mixamorig_RightLeg")
+		var r_foot := skel.find_bone("mixamorig_RightFoot")
+
+		if hips >= 0:
+			var hpos := skel.get_bone_pose_position(hips)
+			# Abaixa o quadril para a altura do assento (~56 cm no espaço do esqueleto Mixamo)
+			skel.set_bone_pose_position(hips, Vector3(hpos.x, hpos.y - 4.0, 56.0))
+		if l_up >= 0 and l_leg >= 0 and l_foot >= 0:
+			_aim_bone_to(skel, l_up, l_leg, Vector3(-0.08, 1.0, -0.06))
+			_aim_bone_to(skel, l_leg, l_foot, Vector3(-0.04, 0.12, -1.0))
+		if r_up >= 0 and r_leg >= 0 and r_foot >= 0:
+			_aim_bone_to(skel, r_up, r_leg, Vector3(0.08, 1.0, -0.06))
+			_aim_bone_to(skel, r_leg, r_foot, Vector3(0.04, 0.12, -1.0))
+
+		if not holding_gun:
+			var l_arm := skel.find_bone("mixamorig_LeftArm")
+			var l_fore := skel.find_bone("mixamorig_LeftForeArm")
+			var l_hand := skel.find_bone("mixamorig_LeftHand")
+			var r_arm := skel.find_bone("mixamorig_RightArm")
+			var r_fore := skel.find_bone("mixamorig_RightForeArm")
+			var r_hand := skel.find_bone("mixamorig_RightHand")
+			if l_arm >= 0 and l_fore >= 0 and l_hand >= 0:
+				_solve_two_bone_ik(skel, l_arm, l_fore, l_hand, Vector3(-16.0, 26.0, 62.0), Vector3(-0.8, -0.3, -0.5))
+			if r_arm >= 0 and r_fore >= 0 and r_hand >= 0:
+				_solve_two_bone_ik(skel, r_arm, r_fore, r_hand, Vector3(16.0, 26.0, 62.0), Vector3(0.8, -0.3, -0.5))
+
+	if holding_gun:
+		var l_arm := skel.find_bone("mixamorig_LeftArm")
+		var l_fore := skel.find_bone("mixamorig_LeftForeArm")
+		var l_hand := skel.find_bone("mixamorig_LeftHand")
+		var r_arm := skel.find_bone("mixamorig_RightArm")
+		var r_fore := skel.find_bone("mixamorig_RightForeArm")
+		var r_hand := skel.find_bone("mixamorig_RightHand")
+		var z_base := 78.0 if seated else 128.0
+		var pitch_clamped := clampf(pitch, -0.65, 0.65)
+		var pitch_z := sin(pitch_clamped) * 18.0
+		# Mão direita na coronha/gatilho e mão esquerda apoiando o guarda-mão da espingarda
+		var grip_target := Vector3(15.0, 20.0, z_base + pitch_z * 0.25)
+		var forend_target := Vector3(9.0, 44.0, z_base + 2.0 + pitch_z)
+		if r_arm >= 0 and r_fore >= 0 and r_hand >= 0:
+			_solve_two_bone_ik(skel, r_arm, r_fore, r_hand, grip_target, Vector3(0.9, -0.2, -0.7))
+		if l_arm >= 0 and l_fore >= 0 and l_hand >= 0:
+			_solve_two_bone_ik(skel, l_arm, l_fore, l_hand, forend_target, Vector3(-0.7, 0.1, -0.9))
+
+
+static func _aim_bone_to(skel: Skeleton3D, bone_idx: int, child_idx: int, target_dir_skel: Vector3) -> void:
+	var gpose := skel.get_bone_global_pose(bone_idx)
+	var child_gpose := skel.get_bone_global_pose(child_idx)
+	var cur_dir := (child_gpose.origin - gpose.origin).normalized()
+	var want_dir := target_dir_skel.normalized()
+	if cur_dir.length_squared() < 0.001 or want_dir.length_squared() < 0.001:
+		return
+	var delta_q := Quaternion(cur_dir, want_dir)
+	var new_basis := Basis(delta_q) * gpose.basis
+	var parent_idx := skel.get_bone_parent(bone_idx)
+	var parent_basis := skel.get_bone_global_pose(parent_idx).basis if parent_idx >= 0 else Basis.IDENTITY
+	var local_q := (parent_basis.inverse() * new_basis).get_rotation_quaternion()
+	skel.set_bone_pose_rotation(bone_idx, local_q)
+
+
+static func _solve_two_bone_ik(skel: Skeleton3D, upper_idx: int, lower_idx: int, tip_idx: int, target_pos: Vector3, pole_dir: Vector3) -> void:
+	var p0 := skel.get_bone_global_pose(upper_idx).origin
+	var p1 := skel.get_bone_global_pose(lower_idx).origin
+	var p2 := skel.get_bone_global_pose(tip_idx).origin
+	var l1 := p0.distance_to(p1)
+	var l2 := p1.distance_to(p2)
+	if l1 < 0.1 or l2 < 0.1:
+		return
+	var to_t := target_pos - p0
+	var d := clampf(to_t.length(), absf(l1 - l2) + 0.5, (l1 + l2) - 0.5)
+	var dir := to_t.normalized()
+	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var sin_a := sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+	var bend_axis := pole_dir - dir * pole_dir.dot(dir)
+	if bend_axis.length_squared() < 0.0001:
+		bend_axis = Vector3(0.0, 0.0, -1.0)
+	bend_axis = bend_axis.normalized()
+	var joint_pos := p0 + (dir * cos_a + bend_axis * sin_a) * l1
+	_aim_bone_to(skel, upper_idx, lower_idx, joint_pos - p0)
+	_aim_bone_to(skel, lower_idx, tip_idx, target_pos - joint_pos)
+
+
+# ==============================================================================
+# CACHE DE POSES ESTÁTICAS PARA MOBILE WEBGL2 (SEM SKELETON3D NA GPU)
+# ==============================================================================
+
 static func ensure_static_pose_cache(tree: SceneTree) -> void:
 	if _pose_cache_started or _pose_cache_ready or _pose_cache_failed:
 		return
 	if tree == null or tree.root == null:
 		return
 	_pose_cache_started = true
-	for anim_name in POSE_SPECS.keys():
+	for pose_key in POSE_SPECS.keys():
 		var arr: Array[ArrayMesh] = []
-		arr.resize(int(POSE_SPECS[anim_name]["count"]))
-		_pose_frames[anim_name] = arr
+		arr.resize(int(POSE_SPECS[pose_key]["count"]))
+		_pose_frames[pose_key] = arr
 
 	var baker := _AvatarPoseBaker.new()
 	baker.name = "AvatarStaticPoseBaker"
@@ -121,12 +227,12 @@ static func ensure_static_pose_cache(tree: SceneTree) -> void:
 	tree.root.call_deferred("add_child", baker)
 
 
-static func get_cached_pose_mesh(anim_name: String, time_sec: float) -> ArrayMesh:
-	if not _pose_frames.has(anim_name):
-		anim_name = "Idle"
-	var frames: Array = _pose_frames.get(anim_name, [])
+static func get_cached_pose_mesh(pose_key: String, time_sec: float) -> ArrayMesh:
+	if not _pose_frames.has(pose_key):
+		pose_key = "Idle"
+	var frames: Array = _pose_frames.get(pose_key, [])
 	if not frames.is_empty():
-		var fps := float(POSE_SPECS.get(anim_name, {}).get("fps", 8.0))
+		var fps := float(POSE_SPECS.get(pose_key, {}).get("fps", 8.0))
 		var count := frames.size()
 		var idx := int(floor(time_sec * fps)) % count
 		if idx < 0:
@@ -134,12 +240,11 @@ static func get_cached_pose_mesh(anim_name: String, time_sec: float) -> ArrayMes
 		var candidate = frames[idx]
 		if candidate is ArrayMesh:
 			return candidate as ArrayMesh
-		# Enquanto o frame exato ainda está assando, usa o primeiro frame pronto da animação
 		for f in frames:
 			if f is ArrayMesh:
 				return f as ArrayMesh
 
-	# Fallback para Idle[0] enquanto Walk/Run terminam de assar nos primeiros frames
+	# Fallback para Idle[0] enquanto outras poses terminam de assar nos primeiros frames
 	var idle_frames: Array = _pose_frames.get("Idle", [])
 	for f in idle_frames:
 		if f is ArrayMesh:
@@ -307,20 +412,38 @@ class _AvatarPoseBaker extends Node:
 			_finish()
 			return
 
-		# Prioriza o primeiro frame de cada estado para aparição imediata em ~3 frames
-		for anim_name in ["Idle", "Walk", "Run"]:
-			if _ap.has_animation(anim_name):
-				_queue.append({"anim": anim_name, "idx": 0, "time": 0.0})
+		# Prioriza frame 0 de cada estado (em pé, sentado, armado) para resposta imediata
+		for pose_key in ["Idle", "Walk", "Run", "Sit", "IdleGun", "WalkGun", "RunGun", "SitGun"]:
+			var spec: Dictionary = AvatarHelper.POSE_SPECS[pose_key]
+			var src_anim: String = str(spec["src"])
+			if _ap.has_animation(src_anim):
+				_queue.append({
+					"key": pose_key,
+					"src": src_anim,
+					"idx": 0,
+					"time": 0.0,
+					"sit": bool(spec["sit"]),
+					"gun": bool(spec["gun"]),
+				})
 
-		for anim_name in ["Idle", "Walk", "Run"]:
-			if not _ap.has_animation(anim_name):
+		for pose_key in AvatarHelper.POSE_SPECS.keys():
+			var spec: Dictionary = AvatarHelper.POSE_SPECS[pose_key]
+			var src_anim: String = str(spec["src"])
+			if not _ap.has_animation(src_anim):
 				continue
-			var anim := _ap.get_animation(anim_name)
+			var anim := _ap.get_animation(src_anim)
 			var length := anim.length if anim != null and anim.length > 0.01 else 1.0
-			var count := int(AvatarHelper.POSE_SPECS[anim_name]["count"])
+			var count := int(spec["count"])
 			for idx in range(1, count):
 				var t := (float(idx) / float(count)) * length
-				_queue.append({"anim": anim_name, "idx": idx, "time": t})
+				_queue.append({
+					"key": pose_key,
+					"src": src_anim,
+					"idx": idx,
+					"time": t,
+					"sit": bool(spec["sit"]),
+					"gun": bool(spec["gun"]),
+				})
 
 		if _queue.is_empty():
 			_fill_fallback_bind_pose()
@@ -336,13 +459,12 @@ class _AvatarPoseBaker extends Node:
 		if not _pending.is_empty():
 			var mesh := AvatarHelper._build_clean_mesh_from_sources(_mesh_entries, true)
 			if mesh.get_surface_count() > 0:
-				var anim_name: String = _pending["anim"]
+				var pose_key: String = _pending["key"]
 				var idx: int = int(_pending["idx"])
-				var frames: Array = AvatarHelper._pose_frames[anim_name]
+				var frames: Array = AvatarHelper._pose_frames[pose_key]
 				frames[idx] = mesh
 				_baked_count += 1
 			elif _baked_count == 0:
-				# Fallback garantido se bake_mesh_from_current_skeleton_pose falhar (ex.: headless)
 				_fill_fallback_bind_pose()
 				_finish()
 				return
@@ -357,11 +479,13 @@ class _AvatarPoseBaker extends Node:
 		if _queue.is_empty():
 			return
 		_pending = _queue.pop_front()
-		var anim_name: String = _pending["anim"]
+		var src_anim: String = _pending["src"]
 		var t: float = float(_pending["time"])
-		_ap.play(anim_name)
+		_skel.reset_bone_poses()
+		_ap.play(src_anim)
 		_ap.seek(t, true)
 		_ap.pause()
+		AvatarHelper.apply_pose_overrides(_skel, bool(_pending["sit"]), bool(_pending["gun"]), 0.0)
 		_skel.force_update_all_bone_transforms()
 
 	func _fill_fallback_bind_pose() -> void:
@@ -369,8 +493,8 @@ class _AvatarPoseBaker extends Node:
 		if bind_mesh.get_surface_count() == 0:
 			AvatarHelper._pose_cache_failed = true
 			return
-		for anim_name in AvatarHelper._pose_frames.keys():
-			var frames: Array = AvatarHelper._pose_frames[anim_name]
+		for pose_key in AvatarHelper._pose_frames.keys():
+			var frames: Array = AvatarHelper._pose_frames[pose_key]
 			for i in range(frames.size()):
 				frames[i] = bind_mesh
 			_baked_count += 1
@@ -378,5 +502,5 @@ class _AvatarPoseBaker extends Node:
 	func _finish() -> void:
 		AvatarHelper._pose_cache_ready = (_baked_count > 0)
 		AvatarHelper._baker_node = null
-		print("[AvatarHelper] Cache de poses estáticas pronto (%d poses, sem Skeleton3D na GPU)." % _baked_count)
+		print("[AvatarHelper] Cache de poses estáticas pronto (%d poses, incluindo sentado e armado)." % _baked_count)
 		queue_free()

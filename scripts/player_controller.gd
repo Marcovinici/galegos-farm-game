@@ -1,9 +1,18 @@
 extends CharacterBody3D
 ## Controlador em primeira pessoa para Desktop (WASD + Mouse) e Mobile (Touch),
-## com nado (piscina/rio), sensores de sobrevivência (submersão/cura/queda)
-## e integração multiplayer (estado de animação e bloqueio no menu/morte).
+## com nado (piscina/rio), sensores de sobrevivência (submersão/cura/queda),
+## interação contextual (bancos/churrasqueira/espingarda), espingarda em 1ª pessoa
+## e integração multiplayer.
+
+signal interaction_prompt_changed(prompt_text: String, has_target: bool)
+signal shotgun_state_changed(equipped: bool, can_fire: bool)
+signal shotgun_hit_feedback(hit_region: String)
 
 const MAX_PITCH_RAD := deg_to_rad(85.0)
+const STANDING_EYE_Y := 1.60
+const SEATED_EYE_Y := 1.15
+const INTERACT_RAY_DIST := 3.4
+const INTERACT_PROX_DIST := 2.7
 
 @export var walk_speed: float = 6.5
 @export var sprint_speed: float = 11.0
@@ -16,6 +25,7 @@ const MAX_PITCH_RAD := deg_to_rad(85.0)
 @export var terrain_path: NodePath
 
 @onready var _head: Node3D = $Head
+@onready var _camera: Camera3D = $Head/Camera3D
 @onready var _local_avatar: Node3D = get_node_or_null("LocalAvatar") as Node3D
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
@@ -37,10 +47,19 @@ var _water_surface_y: float = -INF
 var _underwater_overlay: ColorRect = null
 
 var _survival: PlayerSurvival = null
+var _network_manager: NetworkManager = null
 var _was_airborne: bool = false
 var _fall_peak_y: float = 0.0
 var _max_fall_speed: float = 0.0
 var _fall_grace_frames: int = 0
+
+# Subetapa 5A: Interação contextual, bancos e espingarda (preparado para 5B)
+var _focused_interactable: Interactable = null
+var _last_prompt_text: String = ""
+var _seated_bench: InteractiveBench = null
+var _has_shotgun: bool = false
+var _weapon_holstered_by_vehicle: bool = false
+var _shotgun_view: ShotgunWeapon = null
 
 
 func _ready() -> void:
@@ -49,19 +68,40 @@ func _ready() -> void:
 	_yaw = rotation.y
 	if _head != null:
 		_pitch = clampf(_head.rotation.x, -MAX_PITCH_RAD, MAX_PITCH_RAD)
+	if _camera != null:
+		_camera.near = 0.12
 	if _local_avatar != null:
 		# Corpo do jogador local permanece oculto e inativo para a própria câmera FPS
 		_local_avatar.visible = false
 		_local_avatar.process_mode = Node.PROCESS_MODE_DISABLED
 	if not terrain_path.is_empty():
 		_terrain = get_node_or_null(terrain_path) as Terrain3D
+	_network_manager = get_node_or_null("../NetworkManager") as NetworkManager
+	if _network_manager != null:
+		_network_manager.returned_to_menu.connect(_on_returned_to_menu)
+
 	_survival = get_node_or_null("Survival") as PlayerSurvival
 	if _survival == null:
 		_survival = PlayerSurvival.new()
 		_survival.name = "Survival"
 		add_child(_survival)
+	_survival.player_died.connect(_on_player_died)
+
 	_setup_water_sensor()
 	_setup_underwater_overlay()
+	_setup_shotgun_view()
+
+
+func _setup_shotgun_view() -> void:
+	if _camera == null:
+		return
+	_shotgun_view = ShotgunWeapon.new()
+	_shotgun_view.name = "ShotgunView"
+	_camera.add_child(_shotgun_view)
+	_shotgun_view.fired.connect(func(hit_region: String) -> void:
+		if not hit_region.is_empty():
+			shotgun_hit_feedback.emit(hit_region)
+	)
 
 
 func get_survival() -> PlayerSurvival:
@@ -84,9 +124,13 @@ func set_controls_enabled(enabled: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if _underwater_overlay != null:
 			_underwater_overlay.visible = false
+		_set_prompt("", false)
+	_emit_shotgun_state()
 
 
 func teleport_and_reset_physics(pos: Vector3) -> void:
+	if is_seated():
+		exit_bench_seat(false)
 	global_position = pos
 	velocity = Vector3.ZERO
 	_is_swimming = false
@@ -107,11 +151,107 @@ func is_controls_enabled() -> bool:
 	return _controls_enabled
 
 
+func is_seated() -> bool:
+	return _seated_bench != null and is_instance_valid(_seated_bench)
+
+
+func get_seated_bench_id() -> String:
+	return _seated_bench.interact_id if is_seated() else ""
+
+
+func enter_bench_seat(bench: InteractiveBench) -> void:
+	if bench == null or not is_instance_valid(bench):
+		return
+	_seated_bench = bench
+	velocity = Vector3.ZERO
+	_is_swimming = false
+	global_position = bench.get_seat_world_position()
+	_yaw = bench.get_seat_facing_yaw()
+	rotation.y = _yaw
+	reset_fall_tracking(3)
+	_emit_shotgun_state()
+
+
+func exit_bench_seat(notify_network: bool = true) -> void:
+	if not is_seated():
+		_seated_bench = null
+		return
+	var prev_bench := _seated_bench
+	_seated_bench = null
+	var stand_pos := prev_bench.get_stand_world_position()
+	global_position = stand_pos
+	velocity = Vector3.ZERO
+	reset_fall_tracking(3)
+	if notify_network and _network_manager != null:
+		_network_manager.request_stand_bench(prev_bench.interact_id)
+	_emit_shotgun_state()
+
+
+func equip_shotgun(equipped: bool) -> void:
+	_has_shotgun = equipped
+	if _shotgun_view != null:
+		_shotgun_view.set_equipped(equipped)
+	_emit_shotgun_state()
+
+
+func drop_shotgun() -> void:
+	if not _has_shotgun:
+		return
+	equip_shotgun(false)
+	if _network_manager != null:
+		_network_manager.notify_local_equipment(false)
+	_update_focused_interactable()
+
+
+func has_shotgun_equipped() -> bool:
+	return _has_shotgun
+
+
+func set_vehicle_weapon_holstered(holstered: bool) -> void:
+	# Gancho preparado para Subetapa 5B (guardar arma ao pilotar bicicleta ou remar caiaque; manter livre na garupa)
+	_weapon_holstered_by_vehicle = holstered
+	if _shotgun_view != null:
+		_shotgun_view.set_holstered(holstered)
+	_emit_shotgun_state()
+
+
+func can_fire_shotgun() -> bool:
+	return _has_shotgun and _controls_enabled and not _weapon_holstered_by_vehicle
+
+
+func _emit_shotgun_state() -> void:
+	shotgun_state_changed.emit(_has_shotgun, can_fire_shotgun())
+
+
+func trigger_interact() -> void:
+	if not _controls_enabled:
+		return
+	if is_seated():
+		exit_bench_seat(true)
+		return
+	_update_focused_interactable()
+	if _focused_interactable != null and is_instance_valid(_focused_interactable) and _focused_interactable.can_interact(self):
+		_focused_interactable.interact(self, _network_manager)
+		_update_focused_interactable()
+
+
+func trigger_fire_shotgun() -> Dictionary:
+	if not can_fire_shotgun() or _shotgun_view == null:
+		return {"fired": false}
+	return _shotgun_view.try_fire(_camera, self, _network_manager)
+
+
+func get_focused_interactable() -> Interactable:
+	return _focused_interactable
+
+
 func get_head_pitch() -> float:
 	return _pitch
 
 
 func get_anim_state() -> int:
+	if is_seated():
+		return AvatarHelper.AnimState.SIT
 	if _is_swimming:
 		return AvatarHelper.AnimState.SWIM
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
@@ -174,6 +314,23 @@ func _on_sensor_area_exited(area: Area3D) -> void:
 	_heal_areas.erase(area)
 
 
+func _on_player_died(_cause: String, _delay: float) -> void:
+	# Ao morrer, perde a espingarda equipada e levanta de qualquer banco
+	if is_seated():
+		exit_bench_seat(true)
+	if _has_shotgun:
+		equip_shotgun(false)
+		if _network_manager != null:
+			_network_manager.notify_local_equipment(false)
+
+
+func _on_returned_to_menu(_notice: String) -> void:
+	if is_seated():
+		exit_bench_seat(false)
+	equip_shotgun(false)
+	set_vehicle_weapon_holstered(false)
+
+
 func is_swimming() -> bool:
 	return _is_swimming
 
@@ -199,14 +356,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_apply_look(-event.relative.x * mouse_sensitivity, -event.relative.y * mouse_sensitivity)
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		else:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			else:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif event.keycode == KEY_E:
+			trigger_interact()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_G and _has_shotgun:
+			drop_shotgun()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_SPACE and is_seated():
+			exit_bench_seat(true)
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if not DisplayServer.is_touchscreen_available() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if DisplayServer.is_touchscreen_available():
+			return
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif can_fire_shotgun():
+			trigger_fire_shotgun()
+			get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
@@ -215,6 +387,18 @@ func _physics_process(delta: float) -> void:
 
 	if _fall_grace_frames > 0:
 		_fall_grace_frames -= 1
+
+	# Altura suave dos olhos (em pé vs. sentado no banco)
+	if _head != null:
+		var target_eye := SEATED_EYE_Y if is_seated() else STANDING_EYE_Y
+		_head.position.y = lerpf(_head.position.y, target_eye, clampf(12.0 * delta, 0.0, 1.0))
+
+	if is_seated():
+		velocity = Vector3.ZERO
+		global_position = _seated_bench.get_seat_world_position()
+		reset_fall_tracking(0)
+		_update_focused_interactable()
+		return
 
 	_update_water_state()
 	if _is_swimming:
@@ -246,6 +430,78 @@ func _physics_process(delta: float) -> void:
 			_survival.apply_fall_impact(fall_height, impact_speed)
 
 	_update_underwater_visual()
+	_update_focused_interactable()
+
+
+func _update_focused_interactable() -> void:
+	if not _controls_enabled:
+		_focused_interactable = null
+		_set_prompt("", false)
+		return
+	if is_seated():
+		_focused_interactable = null
+		_set_prompt("Levantar", true)
+		return
+	if _camera == null:
+		_focused_interactable = null
+		_set_prompt("", false)
+		return
+
+	var cam_origin := _camera.global_position
+	var cam_fwd := -_camera.global_transform.basis.z.normalized()
+	var space := _camera.get_world_3d().direct_space_state
+
+	# 1. Raycast direto à frente da câmera no Layer 7 (Interactable)
+	var ray_q := PhysicsRayQueryParameters3D.create(
+		cam_origin,
+		cam_origin + cam_fwd * INTERACT_RAY_DIST,
+		Interactable.INTERACTABLE_COLLISION_LAYER
+	)
+	ray_q.collide_with_bodies = false
+	ray_q.collide_with_areas = true
+	var hit := space.intersect_ray(ray_q)
+	var candidate: Interactable = null
+	if not hit.is_empty():
+		var col = hit.get("collider")
+		if col is Interactable:
+			var ia := col as Interactable
+			var dist := cam_origin.distance_to(hit["position"])
+			if dist <= ia.max_distance and ia.can_interact(self):
+				candidate = ia
+
+	# 2. Fallback por proximidade + cone frontal (facilita uso no mobile e perto de mesas/bancos)
+	if candidate == null:
+		var best_score := -INF
+		for node in get_tree().get_nodes_in_group("interactable"):
+			if not (node is Interactable):
+				continue
+			var ia := node as Interactable
+			if not ia.can_interact(self):
+				continue
+			var to_ia := ia.global_position + Vector3(0.0, 0.35, 0.0) - cam_origin
+			var dist := to_ia.length()
+			if dist > minf(INTERACT_PROX_DIST, ia.max_distance) or dist < 0.05:
+				continue
+			var dot := cam_fwd.dot(to_ia / dist)
+			if dot < 0.62:
+				continue
+			var score := dot * 2.5 - dist * 0.45
+			if score > best_score:
+				best_score = score
+				candidate = ia
+
+	_focused_interactable = candidate
+	if _focused_interactable != null:
+		_set_prompt(_focused_interactable.get_action_text(self), true)
+	else:
+		_set_prompt("", false)
+
+
+func _set_prompt(action_text: String, active: bool) -> void:
+	if action_text == _last_prompt_text:
+		return
+	_last_prompt_text = action_text
+	interaction_prompt_changed.emit(action_text, active)
 
 
 func _update_water_state() -> void:
@@ -375,6 +631,9 @@ func add_touch_look(norm_delta: Vector2) -> void:
 
 
 func trigger_touch_jump() -> void:
+	if is_seated():
+		exit_bench_seat(true)
+		return
 	_touch_jump_queued = true
 
 

@@ -34,6 +34,9 @@ func _ready() -> void:
 					if n.begins_with("Wall") or n.begins_with("Win") or n.begins_with("Door") or n.begins_with("Inner") or n.begins_with("PorchParapet"):
 						(child as MeshInstance3D).material_override = alt_mat
 
+	# Registra objetos interativos da Subetapa 5A (bancos, churrasqueira e espingarda na casa da capela)
+	WorldInteractions.setup_for_buildings(self)
+
 
 func _configure_structure_shadows(node: Node) -> void:
 	for child in node.get_children():

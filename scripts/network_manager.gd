@@ -36,6 +36,7 @@ var active_transport: String = ""
 
 var _local_player: Node = null
 var _remote_root: Node3D = null
+var _vehicles_root: Node3D = null
 var _menu_camera: Camera3D = null
 
 var _ws: WebSocketPeer = null
@@ -69,6 +70,8 @@ var _players_info: Dictionary = {}
 var _remote_nodes: Dictionary = {} # peer_id -> RemotePlayer
 var _world_bbq_states: Dictionary = {} # bbq_id -> bool
 var _world_seat_occupants: Dictionary = {} # bench_id -> peer_id
+var _vehicles: Dictionary = {} # vehicle_id -> BicycleVehicle / KayakVehicle
+var _vehicle_seq: int = 0
 var _sync_accum: float = 0.0
 var _sync_interval: float = 1.0 / SignalingConfig.SYNC_RATE_HZ
 
@@ -76,6 +79,11 @@ var _sync_interval: float = 1.0 / SignalingConfig.SYNC_RATE_HZ
 func _ready() -> void:
 	_local_player = get_node_or_null(local_player_path)
 	_remote_root = get_node_or_null(remote_players_root_path) as Node3D
+	_vehicles_root = get_node_or_null("../Vehicles") as Node3D
+	if _vehicles_root == null and get_parent() != null:
+		_vehicles_root = Node3D.new()
+		_vehicles_root.name = "Vehicles"
+		get_parent().call_deferred("add_child", _vehicles_root)
 	_menu_camera = get_node_or_null(menu_camera_path) as Camera3D
 
 	multiplayer.peer_connected.connect(_on_mp_peer_connected)
@@ -116,6 +124,10 @@ func _process(delta: float) -> void:
 		if _sync_accum >= _sync_interval:
 			_sync_accum = 0.0
 			_send_local_player_state()
+			_send_local_vehicle_state()
+
+	if session_mode == SessionMode.SOLO or (session_mode == SessionMode.MULTIPLAYER and is_host):
+		_check_idle_vehicle_despawn()
 
 
 func sanitize_nickname(raw: String) -> String:
@@ -651,6 +663,7 @@ func _on_mp_peer_disconnected(peer_id: int) -> void:
 	_cleanup_rtc_peer(peer_id)
 	if is_host:
 		_release_seats_of_peer(peer_id)
+		_release_vehicle_seats_of_peer(peer_id)
 		if _players_info.has(peer_id):
 			_players_info.erase(peer_id)
 			_despawn_remote_player(peer_id)
@@ -700,9 +713,10 @@ func _rpc_register_player(nickname: String) -> void:
 	var spawn_pos := _get_spawn_position(spawn_idx)
 	_players_info[sender_id] = _make_player_entry(clean_name, spawn_pos)
 
-	# Envia ao novo cliente o spawn dele + todos os jogadores já existentes na sala + estado do cenário
+	# Envia ao novo cliente o spawn dele + todos os jogadores já existentes na sala + estado do cenário + veículos ativos
 	_rpc_welcome_client.rpc_id(sender_id, room_code, spawn_pos, _players_info)
 	_rpc_sync_world_interactions.rpc_id(sender_id, _world_bbq_states, _world_seat_occupants)
+	_rpc_sync_vehicles.rpc_id(sender_id, _build_vehicles_snapshot())
 
 	# Spawna o novo jogador no Host e anuncia aos demais clientes
 	_spawn_remote_player(sender_id, clean_name, spawn_pos, 1, true, false)
@@ -925,6 +939,7 @@ func notify_local_death(cause: String) -> void:
 		_players_info[my_id]["alive"] = false
 		_players_info[my_id]["has_shotgun"] = false
 	_release_seats_of_peer(my_id)
+	_release_vehicle_seats_of_peer(my_id)
 	_emit_roster_updated()
 
 	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
@@ -1025,6 +1040,7 @@ func _rpc_report_death(cause: String) -> void:
 	_players_info[sender_id]["alive"] = false
 	_players_info[sender_id]["has_shotgun"] = false
 	_release_seats_of_peer(sender_id)
+	_release_vehicle_seats_of_peer(sender_id)
 	_apply_remote_status(sender_id, 1, false)
 	_apply_remote_equipment(sender_id, false)
 	_emit_roster_updated()
@@ -1342,6 +1358,388 @@ func _apply_remote_shot(peer_id: int, muzzle_pos: Vector3, hit_pos: Vector3) -> 
 		node.play_remote_shot(muzzle_pos, hit_pos)
 
 
+# ==============================================================================
+# SUBETAPA 5B: VEÍCULOS (BICICLETA COM GARUPA E CAIAQUE — SOLO + MULTIPLAYER)
+# ==============================================================================
+
+func get_active_vehicles() -> Dictionary:
+	return _vehicles
+
+
+func request_spawn_vehicle(vehicle_type: String, pos: Vector3, yaw: float) -> void:
+	if vehicle_type != "bike" and vehicle_type != "kayak":
+		return
+	var my_id := get_local_peer_id()
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		_host_spawn_vehicle(my_id, vehicle_type, pos, yaw)
+		return
+	if is_host:
+		_host_spawn_vehicle(1, vehicle_type, pos, yaw)
+	else:
+		_rpc_request_spawn_vehicle.rpc_id(1, vehicle_type, pos, yaw)
+
+
+func request_enter_vehicle(vehicle_id: String, role: String) -> void:
+	var my_id := get_local_peer_id()
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		_host_enter_vehicle(my_id, vehicle_id, role)
+		return
+	if is_host:
+		_host_enter_vehicle(1, vehicle_id, role)
+	else:
+		_rpc_request_enter_vehicle.rpc_id(1, vehicle_id, role)
+
+
+func request_exit_vehicle(vehicle_id: String) -> void:
+	var my_id := get_local_peer_id()
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		_host_exit_vehicle(my_id, vehicle_id)
+		return
+	if is_host:
+		_host_exit_vehicle(1, vehicle_id)
+	else:
+		_rpc_request_exit_vehicle.rpc_id(1, vehicle_id)
+
+
+func request_dismount_all_from_vehicle(vehicle_id: String) -> void:
+	if session_mode != SessionMode.MULTIPLAYER or multiplayer.multiplayer_peer == null:
+		_dismount_all_local(vehicle_id)
+		return
+	if is_host:
+		_dismount_all_local(vehicle_id)
+		if _players_info.size() > 1:
+			_rpc_vehicle_dismount_all.rpc(vehicle_id)
+	else:
+		_dismount_all_local(vehicle_id)
+		_rpc_request_dismount_all.rpc_id(1, vehicle_id)
+
+
+func _host_spawn_vehicle(owner_pid: int, vtype: String, pos: Vector3, yaw: float) -> void:
+	# Regra: máximo 1 bicicleta e 1 caiaque ativos por jogador (ao pegar outro, o anterior some)
+	_despawn_owner_vehicle_of_type(owner_pid, vtype)
+	_vehicle_seq += 1
+	var vid := "%s_%d_%d" % [vtype, owner_pid, _vehicle_seq]
+	_spawn_vehicle_local(vid, vtype, owner_pid, pos, yaw)
+	if session_mode == SessionMode.MULTIPLAYER and is_host and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+		_rpc_spawn_vehicle.rpc(vid, vtype, owner_pid, pos, yaw)
+
+
+func _despawn_owner_vehicle_of_type(owner_pid: int, vtype: String) -> void:
+	var to_remove: Array[String] = []
+	for vid_v in _vehicles.keys():
+		var vid := str(vid_v)
+		var v = _vehicles[vid]
+		if is_instance_valid(v) and int(v.owner_peer_id) == owner_pid and str(v.vehicle_type) == vtype:
+			to_remove.append(vid)
+	for vid in to_remove:
+		_despawn_vehicle_local(vid)
+		if session_mode == SessionMode.MULTIPLAYER and is_host and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+			_rpc_despawn_vehicle.rpc(vid)
+
+
+func _spawn_vehicle_local(vid: String, vtype: String, owner_pid: int, pos: Vector3, yaw: float) -> Node:
+	if _vehicles_root == null:
+		return null
+	if _vehicles.has(vid):
+		_despawn_vehicle_local(vid)
+	var v: Node = BicycleVehicle.new() if vtype == "bike" else KayakVehicle.new()
+	v.name = "Vehicle_" + vid
+	_vehicles_root.add_child(v)
+	v.setup(vid, owner_pid, pos, yaw)
+	_vehicles[vid] = v
+	return v
+
+
+func _despawn_vehicle_local(vid: String) -> void:
+	if not _vehicles.has(vid):
+		return
+	var v = _vehicles[vid]
+	_vehicles.erase(vid)
+	if is_instance_valid(v):
+		_detach_remote_from_vehicle(int(v.driver_peer_id))
+		_detach_remote_from_vehicle(int(v.passenger_peer_id))
+		if _local_player != null and _local_player.has_method("get_active_vehicle") and _local_player.get_active_vehicle() == v:
+			_local_player.exit_vehicle(false)
+		v.queue_free()
+
+
+func _host_enter_vehicle(peer_id: int, vid: String, role: String) -> void:
+	var v = _vehicles.get(vid)
+	if v == null or not is_instance_valid(v):
+		return
+	var clean_role := "driver"
+	if v is BicycleVehicle and role == "passenger":
+		clean_role = "passenger"
+
+	if clean_role == "driver":
+		if int(v.driver_peer_id) > 0 and int(v.driver_peer_id) != peer_id:
+			return
+	else:
+		if int(v.passenger_peer_id) > 0 and int(v.passenger_peer_id) != peer_id:
+			return
+
+	_release_seats_of_peer(peer_id)
+	_release_vehicle_seats_of_peer(peer_id)
+	_apply_vehicle_seat_local(vid, clean_role, peer_id)
+	if session_mode == SessionMode.MULTIPLAYER and is_host and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+		_rpc_vehicle_seat.rpc(vid, clean_role, peer_id)
+
+
+func _host_exit_vehicle(peer_id: int, vid: String) -> void:
+	var v = _vehicles.get(vid)
+	if v == null or not is_instance_valid(v):
+		return
+	if int(v.driver_peer_id) == peer_id:
+		_apply_vehicle_seat_local(vid, "driver", 0)
+		if session_mode == SessionMode.MULTIPLAYER and is_host and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+			_rpc_vehicle_seat.rpc(vid, "driver", 0)
+	if int(v.passenger_peer_id) == peer_id:
+		_apply_vehicle_seat_local(vid, "passenger", 0)
+		if session_mode == SessionMode.MULTIPLAYER and is_host and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+			_rpc_vehicle_seat.rpc(vid, "passenger", 0)
+
+
+func _apply_vehicle_seat_local(vid: String, role: String, peer_id: int) -> void:
+	var v = _vehicles.get(vid)
+	if v == null or not is_instance_valid(v):
+		return
+	var prev_pid := int(v.passenger_peer_id) if role == "passenger" else int(v.driver_peer_id)
+	if prev_pid > 0 and prev_pid != peer_id:
+		_detach_remote_from_vehicle(prev_pid)
+
+	if role == "passenger":
+		v.passenger_peer_id = peer_id
+	else:
+		v.driver_peer_id = peer_id
+	v.idle_timer = 0.0
+
+	var my_id := get_local_peer_id()
+	if peer_id == my_id and peer_id > 0:
+		if _local_player != null and _local_player.has_method("enter_vehicle"):
+			_local_player.enter_vehicle(v, role)
+	elif peer_id > 0:
+		_attach_remote_to_vehicle(peer_id, v, role)
+
+
+func _attach_remote_to_vehicle(peer_id: int, vehicle: Node, role: String) -> void:
+	var node = _remote_nodes.get(peer_id)
+	if node != null and is_instance_valid(node) and node.has_method("attach_to_vehicle"):
+		node.attach_to_vehicle(vehicle, role)
+
+
+func _detach_remote_from_vehicle(peer_id: int) -> void:
+	if peer_id <= 0:
+		return
+	var node = _remote_nodes.get(peer_id)
+	if node != null and is_instance_valid(node) and node.has_method("detach_from_vehicle"):
+		node.detach_from_vehicle()
+
+
+func _sync_remote_attachment_for_peer(peer_id: int) -> void:
+	for v in _vehicles.values():
+		if not is_instance_valid(v):
+			continue
+		if int(v.driver_peer_id) == peer_id:
+			_attach_remote_to_vehicle(peer_id, v, "driver")
+			return
+		if int(v.passenger_peer_id) == peer_id:
+			_attach_remote_to_vehicle(peer_id, v, "passenger")
+			return
+
+
+func _dismount_all_local(vid: String) -> void:
+	var v = _vehicles.get(vid)
+	if v == null or not is_instance_valid(v):
+		return
+	var my_id := get_local_peer_id()
+	var old_driver := int(v.driver_peer_id)
+	var old_pass := int(v.passenger_peer_id)
+	var was_me := (old_driver == my_id or old_pass == my_id)
+	v.driver_peer_id = 0
+	v.passenger_peer_id = 0
+	_detach_remote_from_vehicle(old_driver)
+	_detach_remote_from_vehicle(old_pass)
+	if was_me and _local_player != null and _local_player.has_method("exit_vehicle"):
+		_local_player.exit_vehicle(false)
+
+
+func _release_vehicle_seats_of_peer(peer_id: int) -> void:
+	if peer_id <= 0:
+		return
+	for vid_v in _vehicles.keys():
+		var vid := str(vid_v)
+		_host_exit_vehicle(peer_id, vid)
+
+
+func _check_idle_vehicle_despawn() -> void:
+	var expired: Array[String] = []
+	for vid_v in _vehicles.keys():
+		var vid := str(vid_v)
+		var v = _vehicles[vid]
+		if not is_instance_valid(v):
+			expired.append(vid)
+			continue
+		var limit := BicycleVehicle.IDLE_DESPAWN_SEC if v is BicycleVehicle else KayakVehicle.IDLE_DESPAWN_SEC
+		if v.is_empty() and float(v.idle_timer) >= limit:
+			expired.append(vid)
+	for vid in expired:
+		_despawn_vehicle_local(vid)
+		if session_mode == SessionMode.MULTIPLAYER and is_host and multiplayer.multiplayer_peer != null and _players_info.size() > 1:
+			_rpc_despawn_vehicle.rpc(vid)
+
+
+func _send_local_vehicle_state() -> void:
+	if _local_player == null or not _local_player.has_method("get_active_vehicle"):
+		return
+	var v = _local_player.get_active_vehicle()
+	if v == null or not is_instance_valid(v):
+		return
+	if _local_player.get_active_vehicle_role() != "driver":
+		return
+	var vid: String = str(v.vehicle_id)
+	var pos: Vector3 = (v as Node3D).global_position
+	var yaw: float = (v as Node3D).rotation.y
+	var spd: float = v.get_current_speed()
+	var steer: float = v.get_current_steer()
+	if is_host:
+		if _players_info.size() > 1:
+			_rpc_vehicle_state.rpc(vid, pos, yaw, spd, steer)
+	else:
+		_rpc_client_vehicle_state.rpc_id(1, vid, pos, yaw, spd, steer)
+
+
+func _build_vehicles_snapshot() -> Array:
+	var out: Array = []
+	for vid_v in _vehicles.keys():
+		var vid := str(vid_v)
+		var v = _vehicles[vid]
+		if not is_instance_valid(v):
+			continue
+		out.append({
+			"id": vid,
+			"type": str(v.vehicle_type),
+			"owner": int(v.owner_peer_id),
+			"driver": int(v.driver_peer_id),
+			"passenger": int(v.passenger_peer_id),
+			"pos": (v as Node3D).global_position,
+			"yaw": (v as Node3D).rotation.y,
+		})
+	return out
+
+
+func _clear_all_vehicles() -> void:
+	for vid_v in _vehicles.keys():
+		var v = _vehicles[vid_v]
+		if is_instance_valid(v):
+			v.queue_free()
+	_vehicles.clear()
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_spawn_vehicle(vtype: String, pos: Vector3, yaw: float) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if not _players_info.has(sender_id):
+		return
+	_host_spawn_vehicle(sender_id, vtype, pos, yaw)
+
+
+@rpc("authority", "reliable")
+func _rpc_spawn_vehicle(vid: String, vtype: String, owner_pid: int, pos: Vector3, yaw: float) -> void:
+	_spawn_vehicle_local(vid, vtype, owner_pid, pos, yaw)
+
+
+@rpc("authority", "reliable")
+func _rpc_despawn_vehicle(vid: String) -> void:
+	_despawn_vehicle_local(vid)
+
+
+@rpc("authority", "reliable")
+func _rpc_sync_vehicles(snapshot: Array) -> void:
+	_clear_all_vehicles()
+	for entry_v in snapshot:
+		if not (entry_v is Dictionary):
+			continue
+		var e: Dictionary = entry_v
+		var v := _spawn_vehicle_local(
+			str(e.get("id", "")),
+			str(e.get("type", "bike")),
+			int(e.get("owner", 1)),
+			e.get("pos", Vector3.ZERO),
+			float(e.get("yaw", 0.0))
+		)
+		if v != null:
+			v.driver_peer_id = int(e.get("driver", 0))
+			v.passenger_peer_id = int(e.get("passenger", 0))
+			if v.driver_peer_id > 0 and v.driver_peer_id != get_local_peer_id():
+				_attach_remote_to_vehicle(v.driver_peer_id, v, "driver")
+			if v.passenger_peer_id > 0 and v.passenger_peer_id != get_local_peer_id():
+				_attach_remote_to_vehicle(v.passenger_peer_id, v, "passenger")
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_enter_vehicle(vid: String, role: String) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if not _players_info.has(sender_id):
+		return
+	_host_enter_vehicle(sender_id, vid, role)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_exit_vehicle(vid: String) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	_host_exit_vehicle(sender_id, vid)
+
+
+@rpc("authority", "reliable")
+func _rpc_vehicle_seat(vid: String, role: String, peer_id: int) -> void:
+	_apply_vehicle_seat_local(vid, role, peer_id)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_dismount_all(vid: String) -> void:
+	if not is_host:
+		return
+	_dismount_all_local(vid)
+	if _players_info.size() > 1:
+		_rpc_vehicle_dismount_all.rpc(vid)
+
+
+@rpc("authority", "reliable")
+func _rpc_vehicle_dismount_all(vid: String) -> void:
+	_dismount_all_local(vid)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _rpc_client_vehicle_state(vid: String, pos: Vector3, yaw: float, speed: float, steer: float) -> void:
+	if not is_host:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	var v = _vehicles.get(vid)
+	if v == null or not is_instance_valid(v) or int(v.driver_peer_id) != sender_id:
+		return
+	v.apply_network_transform(pos, yaw, speed, steer)
+	for pid_variant in _players_info.keys():
+		var pid := int(pid_variant)
+		if pid != 1 and pid != sender_id:
+			_rpc_vehicle_state.rpc_id(pid, vid, pos, yaw, speed, steer)
+
+
+@rpc("authority", "unreliable_ordered")
+func _rpc_vehicle_state(vid: String, pos: Vector3, yaw: float, speed: float, steer: float) -> void:
+	var v = _vehicles.get(vid)
+	if v == null or not is_instance_valid(v):
+		return
+	if int(v.driver_peer_id) == get_local_peer_id():
+		return
+	v.apply_network_transform(pos, yaw, speed, steer)
+
+
 func _emit_roster_updated() -> void:
 	roster_updated.emit(get_scoreboard_entries())
 
@@ -1385,6 +1783,7 @@ func _spawn_remote_player(peer_id: int, nickname: String, spawn_pos: Vector3, le
 	_remote_root.add_child(inst)
 	inst.setup(peer_id, nickname, spawn_pos, level, alive, has_shotgun)
 	_remote_nodes[peer_id] = inst
+	_sync_remote_attachment_for_peer(peer_id)
 
 
 func _despawn_remote_player(peer_id: int) -> void:
@@ -1440,6 +1839,7 @@ func _enter_menu_state(notice: String) -> void:
 	active_transport = ""
 	_players_info.clear()
 	_clear_all_remote_players()
+	_clear_all_vehicles()
 	_reset_world_interactions_visuals()
 
 	if _local_player != null and _local_player.has_method("set_controls_enabled"):
@@ -1486,6 +1886,7 @@ func _cleanup_network() -> void:
 		_ws = null
 
 	_clear_all_remote_players()
+	_clear_all_vehicles()
 	_reset_world_interactions_visuals()
 
 

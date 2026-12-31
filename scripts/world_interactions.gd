@@ -66,6 +66,10 @@ static func setup_for_buildings(buildings_root: Node3D) -> void:
 		if bbq_area != null:
 			_add_bbq_interactable(container, bbq_area)
 
+		# Pontos de pegar veículos (Subetapa 5B): bicicleta fora da sede e caiaque atrás da sede
+		_add_vehicle_pickup(container, farm, "BikePickupFarm", "pickup_bike_farm", "bike", Vector3(13.5, 0.0, 12.0), -35.0)
+		_add_vehicle_pickup(container, farm, "KayakPickupFarm", "pickup_kayak_farm", "kayak", Vector3(0.0, 0.0, -12.0), 90.0)
+
 	# 2. Capela: todos os 10 bancos
 	var capela := buildings_root.get_node_or_null("Capela") as Node3D
 	if capela != null:
@@ -92,7 +96,7 @@ static func setup_for_buildings(buildings_root: Node3D) -> void:
 		if c2_bench != null:
 			_add_wooden_bench_seat(container, c2_bench, "bench_casa2_porch")
 
-	print("[WorldInteractions] Registrados %d bancos, %d churrasqueira(s) e ponto da espingarda em CasaProxima1." % [
+	print("[WorldInteractions] Registrados %d bancos, %d churrasqueira(s), espingarda e pontos de bicicleta/caiaque." % [
 		_benches.size(), _bbqs.size()
 	])
 
@@ -187,3 +191,31 @@ static func _add_shotgun_pickup(container: Node3D, casa_capela: Node3D) -> void:
 	# Sobre a mesa de jantar (DiningTable em local (-2.0, 0.05, 0.6), tampo ~0.76m) dentro da CasaProxima1
 	var table_top := casa_capela.to_global(Vector3(-2.0, 0.82, 0.6))
 	pickup.global_transform = Transform3D(casa_capela.global_transform.basis.orthonormalized(), table_top)
+
+
+static func _add_vehicle_pickup(
+	container: Node3D,
+	farm: Node3D,
+	node_name: String,
+	pickup_id: String,
+	vtype: String,
+	local_pos: Vector3,
+	yaw_deg: float
+) -> void:
+	var pickup := VehiclePickup.new()
+	pickup.name = node_name
+	pickup.interact_id = pickup_id
+	pickup.vehicle_type = vtype
+
+	var col := CollisionShape3D.new()
+	col.name = "Col"
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(1.4, 1.35, 2.2) if vtype == "bike" else Vector3(1.4, 1.0, 3.2)
+	col.shape = bx
+	col.position = Vector3(0.0, 0.65, 0.0)
+	pickup.add_child(col)
+
+	container.add_child(pickup)
+	var world_pos := farm.to_global(local_pos)
+	var basis := farm.global_transform.basis.orthonormalized() * Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	pickup.global_transform = Transform3D(basis, world_pos)

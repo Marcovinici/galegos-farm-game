@@ -145,6 +145,8 @@ menu_camera_path = NodePath("../MenuCamera")
 
 [node name="RemotePlayers" type="Node3D" parent="."]
 
+[node name="Vehicles" type="Node3D" parent="."]
+
 [node name="Terrain3D" type="Terrain3D" parent="." unique_id=721847173 node_paths=PackedStringArray("light_target", "collision_target", "clipmap_target")]
 data_directory = "res://terrain"
 material = SubResource("Terrain3DMaterial_tipki")

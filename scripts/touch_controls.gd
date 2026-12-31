@@ -25,6 +25,10 @@ var _dive_btn: Button
 var _interact_btn: Button
 var _fire_btn: Button
 var _drop_btn: Button
+var _place_btn: Button
+var _cancel_carry_btn: Button
+var _in_vehicle: bool = false
+var _carrying_vehicle: bool = false
 
 
 func _ready() -> void:
@@ -42,6 +46,10 @@ func _ready() -> void:
 			_player.interaction_prompt_changed.connect(_on_interaction_prompt_changed)
 		if _player.has_signal("shotgun_state_changed"):
 			_player.shotgun_state_changed.connect(_on_shotgun_state_changed)
+		if _player.has_signal("vehicle_carry_changed"):
+			_player.vehicle_carry_changed.connect(_on_vehicle_carry_changed)
+		if _player.has_signal("vehicle_ride_changed"):
+			_player.vehicle_ride_changed.connect(_on_vehicle_ride_changed)
 
 	_touch_active = EnvironmentSkyLoader.is_mobile_profile()
 	_refresh_visibility()
@@ -331,11 +339,60 @@ func _create_action_buttons() -> void:
 	)
 	add_child(_drop_btn)
 
+	# Botões dinâmicos de posicionar / cancelar veículo no mobile
+	_place_btn = Button.new()
+	_place_btn.text = "Colocar"
+	_place_btn.visible = false
+	_place_btn.custom_minimum_size = Vector2(126, 48)
+	_place_btn.anchor_left = 0.5
+	_place_btn.anchor_top = 1.0
+	_place_btn.anchor_right = 0.5
+	_place_btn.anchor_bottom = 1.0
+	_place_btn.offset_left = -126.0
+	_place_btn.offset_top = -94.0
+	_place_btn.offset_right = 4.0
+	_place_btn.offset_bottom = -44.0
+	_place_btn.focus_mode = Control.FOCUS_NONE
+	_place_btn.add_theme_font_size_override("font_size", 14)
+	var pstyle := StyleBoxFlat.new()
+	pstyle.bg_color = Color(0.16, 0.58, 0.34, 0.92)
+	pstyle.set_corner_radius_all(10)
+	_place_btn.add_theme_stylebox_override("normal", pstyle)
+	_place_btn.pressed.connect(func() -> void:
+		if _player != null and _player.has_method("try_place_carried_vehicle"):
+			_player.try_place_carried_vehicle()
+	)
+	add_child(_place_btn)
+
+	_cancel_carry_btn = Button.new()
+	_cancel_carry_btn.text = "Cancelar"
+	_cancel_carry_btn.visible = false
+	_cancel_carry_btn.custom_minimum_size = Vector2(104, 48)
+	_cancel_carry_btn.anchor_left = 0.5
+	_cancel_carry_btn.anchor_top = 1.0
+	_cancel_carry_btn.anchor_right = 0.5
+	_cancel_carry_btn.anchor_bottom = 1.0
+	_cancel_carry_btn.offset_left = 14.0
+	_cancel_carry_btn.offset_top = -94.0
+	_cancel_carry_btn.offset_right = 118.0
+	_cancel_carry_btn.offset_bottom = -44.0
+	_cancel_carry_btn.focus_mode = Control.FOCUS_NONE
+	_cancel_carry_btn.add_theme_font_size_override("font_size", 14)
+	var cstyle := StyleBoxFlat.new()
+	cstyle.bg_color = Color(0.58, 0.22, 0.20, 0.90)
+	cstyle.set_corner_radius_all(10)
+	_cancel_carry_btn.add_theme_stylebox_override("normal", cstyle)
+	_cancel_carry_btn.pressed.connect(func() -> void:
+		if _player != null and _player.has_method("cancel_carrying_vehicle"):
+			_player.cancel_carrying_vehicle()
+	)
+	add_child(_cancel_carry_btn)
+
 
 func _on_interaction_prompt_changed(action_text: String, active: bool) -> void:
 	if _interact_btn == null:
 		return
-	_interact_btn.visible = active and not action_text.is_empty()
+	_interact_btn.visible = active and not action_text.is_empty() and not _carrying_vehicle
 	_interact_btn.text = action_text if _interact_btn.visible else "Interagir"
 
 
@@ -343,11 +400,35 @@ func _on_shotgun_state_changed(equipped: bool, can_fire: bool) -> void:
 	if _fire_btn != null:
 		_fire_btn.visible = equipped and can_fire
 	if _drop_btn != null:
-		_drop_btn.visible = equipped
+		_drop_btn.visible = equipped and not _carrying_vehicle
+
+
+func _on_vehicle_carry_changed(vtype: String, can_place: bool, hint_text: String) -> void:
+	_carrying_vehicle = not vtype.is_empty()
+	if _place_btn != null:
+		_place_btn.visible = _carrying_vehicle
+		_place_btn.disabled = not can_place
+		_place_btn.text = "Colocar" if can_place else hint_text.substr(0, 18)
+	if _cancel_carry_btn != null:
+		_cancel_carry_btn.visible = _carrying_vehicle
+	if _interact_btn != null and _carrying_vehicle:
+		_interact_btn.visible = false
+
+
+func _on_vehicle_ride_changed(in_vehicle: bool, _vtype: String, _role: String) -> void:
+	_in_vehicle = in_vehicle
+	if _jump_btn != null:
+		_jump_btn.visible = not in_vehicle
+	if _sprint_btn != null:
+		_sprint_btn.visible = not in_vehicle
+	if _dive_btn != null and in_vehicle:
+		_dive_btn.visible = false
 
 
 func _is_over_action_buttons(pos: Vector2) -> bool:
-	if _jump_btn.get_global_rect().has_point(pos) or _sprint_btn.get_global_rect().has_point(pos):
+	if _jump_btn.visible and _jump_btn.get_global_rect().has_point(pos):
+		return true
+	if _sprint_btn.visible and _sprint_btn.get_global_rect().has_point(pos):
 		return true
 	if _dive_btn.visible and _dive_btn.get_global_rect().has_point(pos):
 		return true
@@ -356,6 +437,10 @@ func _is_over_action_buttons(pos: Vector2) -> bool:
 	if _fire_btn != null and _fire_btn.visible and _fire_btn.get_global_rect().has_point(pos):
 		return true
 	if _drop_btn != null and _drop_btn.visible and _drop_btn.get_global_rect().has_point(pos):
+		return true
+	if _place_btn != null and _place_btn.visible and _place_btn.get_global_rect().has_point(pos):
+		return true
+	if _cancel_carry_btn != null and _cancel_carry_btn.visible and _cancel_carry_btn.get_global_rect().has_point(pos):
 		return true
 	if _room_hud != null and _room_hud.has_method("is_point_over_hud") and _room_hud.is_point_over_hud(pos):
 		return true

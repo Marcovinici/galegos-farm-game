@@ -41,9 +41,14 @@ var _hitboxes_root: Node3D = null
 var _remote_shotgun: Node3D = null
 var _remote_flash: MeshInstance3D = null
 var _remote_flash_timer: float = 0.0
+var _attached_vehicle: Node = null
+var _attached_role: String = ""
 
 
 func _ready() -> void:
+	# Executa depois da interpolação dos veículos (priority 0) para colar 100% no assento sem atraso
+	process_priority = 30
+	process_physics_priority = 30
 	var mobile := EnvironmentSkyLoader.is_mobile_profile()
 	var vis_end := 110.0 if mobile else 200.0
 	_use_static_cache = AvatarHelper.should_use_static_pose_cache() and not AvatarHelper.is_static_pose_cache_failed()
@@ -106,8 +111,33 @@ func set_level(new_level: int) -> void:
 func set_has_shotgun(equipped: bool) -> void:
 	has_shotgun = equipped
 	if _remote_shotgun != null:
-		_remote_shotgun.visible = has_shotgun and is_alive
+		_remote_shotgun.visible = has_shotgun and is_alive and not _is_driving_vehicle()
 	_play_anim_for_state(_anim_state)
+
+
+func attach_to_vehicle(vehicle: Node, role: String) -> void:
+	_attached_vehicle = vehicle
+	_attached_role = role
+	if _attached_vehicle != null and is_instance_valid(_attached_vehicle):
+		global_position = _attached_vehicle.get_seat_world_position(_attached_role)
+		_target_pos = global_position
+		_anim_state = AvatarHelper.AnimState.SIT
+		_play_anim_for_state(_anim_state)
+	if _remote_shotgun != null:
+		_remote_shotgun.visible = has_shotgun and is_alive and not _is_driving_vehicle()
+
+
+func detach_from_vehicle() -> void:
+	_attached_vehicle = null
+	_attached_role = ""
+	if _avatar_pivot != null:
+		_avatar_pivot.rotation.z = 0.0
+	if _remote_shotgun != null:
+		_remote_shotgun.visible = has_shotgun and is_alive
+
+
+func _is_driving_vehicle() -> bool:
+	return _attached_vehicle != null and is_instance_valid(_attached_vehicle) and _attached_role == "driver"
 
 
 func set_alive(alive: bool) -> void:
@@ -117,7 +147,7 @@ func set_alive(alive: bool) -> void:
 	if _name_label != null:
 		_name_label.visible = alive
 	if _remote_shotgun != null:
-		_remote_shotgun.visible = has_shotgun and alive
+		_remote_shotgun.visible = has_shotgun and alive and not _is_driving_vehicle()
 	for hb in _hitboxes:
 		if is_instance_valid(hb):
 			hb.monitorable = alive
@@ -136,20 +166,38 @@ func _refresh_name_label() -> void:
 
 
 func apply_network_state(pos: Vector3, yaw: float, pitch: float, anim_state: int) -> void:
-	_target_pos = pos
 	_target_yaw = yaw
 	_target_pitch = pitch
-	if not _initialized:
-		global_position = pos
-		rotation.y = yaw
+	var on_vehicle := _attached_vehicle != null and is_instance_valid(_attached_vehicle)
+	if on_vehicle:
+		# Enquanto montado em veículo, ignora posição atrasada do pacote de player (cola direto no assento)
+		_target_pos = _attached_vehicle.get_seat_world_position(_attached_role)
+		global_position = _target_pos
 		_initialized = true
-	elif global_position.distance_to(pos) > teleport_snap_distance:
-		global_position = pos
-		rotation.y = yaw
+	else:
+		_target_pos = pos
+		if not _initialized:
+			global_position = pos
+			rotation.y = yaw
+			_initialized = true
+		elif global_position.distance_to(pos) > teleport_snap_distance:
+			global_position = pos
+			rotation.y = yaw
 
 	if anim_state != _anim_state:
 		_anim_state = anim_state
 		_play_anim_for_state(_anim_state)
+
+
+func _physics_process(_delta: float) -> void:
+	if not _initialized:
+		return
+	if _attached_vehicle != null and is_instance_valid(_attached_vehicle):
+		# Mantém hitboxes e posição sincronizados no tick de física (útil para tiros em movimento)
+		global_position = _attached_vehicle.get_seat_world_position(_attached_role)
+		_target_pos = global_position
+		if _attached_role == "driver":
+			rotation.y = (_attached_vehicle as Node3D).rotation.y
 
 
 func _process(delta: float) -> void:
@@ -163,14 +211,27 @@ func _process(delta: float) -> void:
 
 	var pos_t := clampf(position_lerp_speed * delta, 0.0, 1.0)
 	var rot_t := clampf(rotation_lerp_speed * delta, 0.0, 1.0)
-	global_position = global_position.lerp(_target_pos, pos_t)
-	rotation.y = lerp_angle(rotation.y, _target_yaw, rot_t)
+	var on_vehicle := _attached_vehicle != null and is_instance_valid(_attached_vehicle)
+	if on_vehicle:
+		# Cola diretamente no assento do veículo (zero lag/flutuação em alta velocidade)
+		global_position = _attached_vehicle.get_seat_world_position(_attached_role)
+		_target_pos = global_position
+		if _attached_role == "driver":
+			rotation.y = (_attached_vehicle as Node3D).rotation.y
+		else:
+			rotation.y = lerp_angle(rotation.y, _target_yaw, rot_t)
+	else:
+		if _attached_vehicle != null:
+			detach_from_vehicle()
+		global_position = global_position.lerp(_target_pos, pos_t)
+		rotation.y = lerp_angle(rotation.y, _target_yaw, rot_t)
 
 	if not is_alive:
 		return
 
-	var is_swim := (_anim_state == AvatarHelper.AnimState.SWIM)
-	var is_sit := (_anim_state == AvatarHelper.AnimState.SIT)
+	var is_swim := (not on_vehicle) and (_anim_state == AvatarHelper.AnimState.SWIM)
+	var is_sit := on_vehicle or (_anim_state == AvatarHelper.AnimState.SIT)
+	var show_gun := has_shotgun and not is_swim and not _is_driving_vehicle()
 
 	if _use_static_cache and _static_mesh_inst != null:
 		_static_anim_time += delta * _static_anim_speed
@@ -180,8 +241,8 @@ func _process(delta: float) -> void:
 			_skeleton.reset_bone_poses()
 		if _anim_player != null:
 			_anim_player.advance(delta)
-		if _skeleton != null and (is_sit or has_shotgun):
-			AvatarHelper.apply_pose_overrides(_skeleton, is_sit, has_shotgun and not is_swim, _target_pitch)
+		if _skeleton != null and (is_sit or show_gun):
+			AvatarHelper.apply_pose_overrides(_skeleton, is_sit, show_gun, _target_pitch)
 
 	# Postura de nado no pivot (sentado usa dobramento real dos ossos sem afundar no chão!)
 	if _avatar_pivot != null:
@@ -277,7 +338,7 @@ func _play_anim_for_state(state: int) -> void:
 	var target_name := "Idle"
 	var pose_key := "Idle"
 	var speed := 1.0
-	var gun := has_shotgun and state != AvatarHelper.AnimState.SWIM
+	var gun := has_shotgun and state != AvatarHelper.AnimState.SWIM and not _is_driving_vehicle()
 	match state:
 		AvatarHelper.AnimState.WALK:
 			target_name = "Walk"

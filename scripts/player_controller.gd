@@ -1,18 +1,22 @@
 extends CharacterBody3D
 ## Controlador em primeira pessoa para Desktop (WASD + Mouse) e Mobile (Touch),
-## com nado (piscina/rio), sensores de sobrevivência (submersão/cura/queda),
-## interação contextual (bancos/churrasqueira/espingarda), espingarda em 1ª pessoa
-## e integração multiplayer.
+## com nado (piscina/rio), sobrevivência, interação contextual (bancos/churrasqueira/espingarda),
+## espingarda em 1ª pessoa e veículos (Bicicleta com garupa + Caiaque estilo Minecraft).
 
 signal interaction_prompt_changed(prompt_text: String, has_target: bool)
 signal shotgun_state_changed(equipped: bool, can_fire: bool)
 signal shotgun_hit_feedback(hit_region: String)
+signal vehicle_carry_changed(carrying_type: String, can_place: bool, hint_text: String)
+signal vehicle_ride_changed(in_vehicle: bool, vehicle_type: String, seat_role: String)
 
 const MAX_PITCH_RAD := deg_to_rad(85.0)
 const STANDING_EYE_Y := 1.60
 const SEATED_EYE_Y := 1.15
+const BIKE_EYE_Y := 1.24
+const KAYAK_EYE_Y := 1.04
 const INTERACT_RAY_DIST := 3.4
 const INTERACT_PROX_DIST := 2.7
+const WATER_LEVEL := 3.2
 
 @export var walk_speed: float = 6.5
 @export var sprint_speed: float = 11.0
@@ -26,6 +30,7 @@ const INTERACT_PROX_DIST := 2.7
 
 @onready var _head: Node3D = $Head
 @onready var _camera: Camera3D = $Head/Camera3D
+@onready var _body_col: CollisionShape3D = $CollisionShape3D
 @onready var _local_avatar: Node3D = get_node_or_null("LocalAvatar") as Node3D
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
@@ -53,7 +58,7 @@ var _fall_peak_y: float = 0.0
 var _max_fall_speed: float = 0.0
 var _fall_grace_frames: int = 0
 
-# Subetapa 5A: Interação contextual, bancos e espingarda (preparado para 5B)
+# Subetapa 5A: Interação contextual, bancos e espingarda
 var _focused_interactable: Interactable = null
 var _last_prompt_text: String = ""
 var _seated_bench: InteractiveBench = null
@@ -61,8 +66,24 @@ var _has_shotgun: bool = false
 var _weapon_holstered_by_vehicle: bool = false
 var _shotgun_view: ShotgunWeapon = null
 
+# Subetapa 5B: Carregar/posicionar veículo (preview) + pilotar/garupa
+var _carrying_vehicle_type: String = ""
+var _preview_root: Node3D = null
+var _preview_mat: StandardMaterial3D = null
+var _preview_valid: bool = false
+var _preview_pos: Vector3 = Vector3.ZERO
+var _preview_yaw: float = 0.0
+var _preview_last_hint: String = ""
+var _preview_last_valid: bool = false
+
+var _active_vehicle: Node = null
+var _active_vehicle_role: String = "" # "driver" ou "passenger"
+var _last_vehicle_yaw: float = 0.0
+
 
 func _ready() -> void:
+	# Executa depois da interpolação dos veículos (priority 0) para câmera sem trepidação na garupa
+	process_priority = 20
 	collision_layer = 1
 	collision_mask = 1
 	_yaw = rotation.y
@@ -71,7 +92,6 @@ func _ready() -> void:
 	if _camera != null:
 		_camera.near = 0.12
 	if _local_avatar != null:
-		# Corpo do jogador local permanece oculto e inativo para a própria câmera FPS
 		_local_avatar.visible = false
 		_local_avatar.process_mode = Node.PROCESS_MODE_DISABLED
 	if not terrain_path.is_empty():
@@ -129,6 +149,10 @@ func set_controls_enabled(enabled: bool) -> void:
 
 
 func teleport_and_reset_physics(pos: Vector3) -> void:
+	if is_carrying_vehicle():
+		cancel_carrying_vehicle()
+	if is_in_vehicle():
+		exit_vehicle(false)
 	if is_seated():
 		exit_bench_seat(false)
 	global_position = pos
@@ -155,6 +179,22 @@ func is_seated() -> bool:
 	return _seated_bench != null and is_instance_valid(_seated_bench)
 
 
+func is_in_vehicle() -> bool:
+	return _active_vehicle != null and is_instance_valid(_active_vehicle)
+
+
+func is_carrying_vehicle() -> bool:
+	return not _carrying_vehicle_type.is_empty()
+
+
+func get_active_vehicle() -> Node:
+	return _active_vehicle if is_in_vehicle() else null
+
+
+func get_active_vehicle_role() -> String:
+	return _active_vehicle_role if is_in_vehicle() else ""
+
+
 func get_seated_bench_id() -> String:
 	return _seated_bench.interact_id if is_seated() else ""
 
@@ -162,6 +202,10 @@ func get_seated_bench_id() -> String:
 func enter_bench_seat(bench: InteractiveBench) -> void:
 	if bench == null or not is_instance_valid(bench):
 		return
+	if is_carrying_vehicle():
+		cancel_carrying_vehicle()
+	if is_in_vehicle():
+		exit_vehicle(true)
 	_seated_bench = bench
 	velocity = Vector3.ZERO
 	_is_swimming = false
@@ -187,6 +231,287 @@ func exit_bench_seat(notify_network: bool = true) -> void:
 	_emit_shotgun_state()
 
 
+# ==============================================================================
+# SUBETAPA 5B: CARREGAR/PREVIEW DE VEÍCULO + ENTRAR/SAIR (BICICLETA E CAIAQUE)
+# ==============================================================================
+
+func start_carrying_vehicle(vtype: String) -> void:
+	if vtype != "bike" and vtype != "kayak":
+		return
+	if is_in_vehicle() or is_seated():
+		return
+	cancel_carrying_vehicle()
+	_carrying_vehicle_type = vtype
+	_preview_last_hint = "__init__"
+	_build_vehicle_preview(vtype)
+	set_vehicle_weapon_holstered(true)
+	_update_vehicle_preview()
+
+
+func cancel_carrying_vehicle() -> void:
+	if _carrying_vehicle_type.is_empty():
+		return
+	_carrying_vehicle_type = ""
+	_preview_valid = false
+	_preview_last_hint = ""
+	if _preview_root != null and is_instance_valid(_preview_root):
+		_preview_root.queue_free()
+	_preview_root = null
+	_preview_mat = null
+	if not is_in_vehicle():
+		set_vehicle_weapon_holstered(false)
+	vehicle_carry_changed.emit("", false, "")
+
+
+func try_place_carried_vehicle() -> bool:
+	if not is_carrying_vehicle():
+		return false
+	_update_vehicle_preview()
+	if not _preview_valid:
+		return false
+	var vtype := _carrying_vehicle_type
+	var pos := _preview_pos
+	var yaw := _preview_yaw
+	cancel_carrying_vehicle()
+	if _network_manager != null:
+		_network_manager.request_spawn_vehicle(vtype, pos, yaw)
+	return true
+
+
+func get_preview_state() -> Dictionary:
+	return {
+		"carrying": _carrying_vehicle_type,
+		"valid": _preview_valid,
+		"pos": _preview_pos,
+		"yaw": _preview_yaw,
+	}
+
+
+func enter_vehicle(vehicle: Node, role: String) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return
+	if is_carrying_vehicle():
+		cancel_carrying_vehicle()
+	if is_seated():
+		exit_bench_seat(true)
+	if is_in_vehicle() and _active_vehicle != vehicle:
+		exit_vehicle(true)
+
+	_active_vehicle = vehicle
+	_active_vehicle_role = role
+	velocity = Vector3.ZERO
+	_is_swimming = false
+	if _body_col != null:
+		_body_col.disabled = true
+	global_position = vehicle.get_seat_world_position(role)
+	_yaw = (vehicle as Node3D).rotation.y
+	_last_vehicle_yaw = _yaw
+	rotation.y = _yaw
+	reset_fall_tracking(4)
+
+	# Motorista da bicicleta e piloto do caiaque guardam a arma; passageiro na garupa pode atirar!
+	var should_holster := (role == "driver")
+	set_vehicle_weapon_holstered(should_holster)
+	var vtype: String = str(vehicle.vehicle_type) if "vehicle_type" in vehicle else "bike"
+	vehicle_ride_changed.emit(true, vtype, role)
+
+
+func exit_vehicle(notify_network: bool = true) -> void:
+	if not is_in_vehicle():
+		_active_vehicle = null
+		_active_vehicle_role = ""
+		if _body_col != null:
+			_body_col.disabled = false
+		return
+	var prev_vehicle := _active_vehicle
+	var prev_role := _active_vehicle_role
+	var vid: String = str(prev_vehicle.vehicle_id) if "vehicle_id" in prev_vehicle else ""
+	var dismount_pos: Vector3 = prev_vehicle.get_dismount_position(prev_role)
+
+	_active_vehicle = null
+	_active_vehicle_role = ""
+	if _body_col != null:
+		_body_col.disabled = false
+	global_position = dismount_pos
+	velocity = Vector3.ZERO
+	reset_fall_tracking(4)
+	set_vehicle_weapon_holstered(false)
+	vehicle_ride_changed.emit(false, "", "")
+
+	if notify_network and _network_manager != null and not vid.is_empty():
+		_network_manager.request_exit_vehicle(vid)
+
+
+func _build_vehicle_preview(vtype: String) -> void:
+	_preview_root = Node3D.new()
+	_preview_root.name = "VehiclePlacementPreview"
+	var scene_path := VehiclePickup.BIKE_SCENE_PATH if vtype == "bike" else VehiclePickup.KAYAK_SCENE_PATH
+	var packed := ResourceLoader.load(scene_path) as PackedScene
+	if packed != null:
+		var model := packed.instantiate() as Node3D
+		model.scale = Vector3(3.0, 3.0, 3.0) if vtype == "bike" else Vector3(2.7, 2.7, 2.7)
+		if vtype == "kayak":
+			model.position = Vector3(0.0, 0.14, 0.0)
+		_preview_root.add_child(model)
+
+	_preview_mat = StandardMaterial3D.new()
+	_preview_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_preview_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_preview_mat.albedo_color = Color(0.22, 0.90, 0.45, 0.48)
+	_apply_preview_mat_recursive(_preview_root, _preview_mat)
+	get_tree().root.add_child(_preview_root)
+
+
+func _apply_preview_mat_recursive(node: Node, mat: Material) -> void:
+	if node is GeometryInstance3D:
+		var gi := node as GeometryInstance3D
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gi.material_override = mat
+	for c in node.get_children():
+		_apply_preview_mat_recursive(c, mat)
+
+
+func _update_vehicle_preview() -> void:
+	if not is_carrying_vehicle() or _preview_root == null or not is_instance_valid(_preview_root):
+		return
+	var fwd := -transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized()
+
+	var dist := 3.1 if _carrying_vehicle_type == "bike" else 3.6
+	var probe_xz := global_position + fwd * dist
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = [get_rid()]
+
+	# Raycast vertical para achar o chão/piso/terreno
+	var down_q := PhysicsRayQueryParameters3D.create(
+		Vector3(probe_xz.x, global_position.y + 4.5, probe_xz.z),
+		Vector3(probe_xz.x, global_position.y - 12.0, probe_xz.z),
+		1,
+		exclude
+	)
+	down_q.collide_with_bodies = true
+	down_q.collide_with_areas = false
+	var down_hit := space.intersect_ray(down_q)
+
+	var ground_y := global_position.y
+	var ground_normal := Vector3.UP
+	var has_ground := false
+	if not down_hit.is_empty():
+		ground_y = (down_hit["position"] as Vector3).y
+		ground_normal = down_hit["normal"]
+		has_ground = true
+	elif _terrain != null and _terrain.data != null:
+		var th: float = _terrain.data.get_height(probe_xz)
+		if not is_nan(th):
+			ground_y = th
+			has_ground = true
+
+	var water_surf := _query_water_surface_at(Vector3(probe_xz.x, ground_y, probe_xz.z))
+
+	# Verifica se não há parede bloqueando entre o jogador e o ponto escolhido
+	var line_q := PhysicsRayQueryParameters3D.create(
+		global_position + Vector3(0.0, 1.1, 0.0),
+		Vector3(probe_xz.x, maxf(ground_y, water_surf if water_surf != -INF else ground_y) + 0.65, probe_xz.z),
+		1,
+		exclude
+	)
+	line_q.collide_with_bodies = true
+	line_q.collide_with_areas = false
+	var blocked := not space.intersect_ray(line_q).is_empty()
+
+	var valid := false
+	var place_pos := Vector3(probe_xz.x, ground_y, probe_xz.z)
+	var hint := ""
+
+	if _carrying_vehicle_type == "bike":
+		var in_water := (water_surf != -INF and ground_y <= water_surf + 0.18) or ground_y <= WATER_LEVEL + 0.15
+		if blocked:
+			hint = "Local obstruído"
+		elif in_water:
+			hint = "Bicicleta só pode ser colocada em terra firme"
+		elif not has_ground or ground_normal.y < 0.72:
+			hint = "Terreno muito íngreme"
+		else:
+			valid = true
+			place_pos = Vector3(probe_xz.x, ground_y + 0.03, probe_xz.z)
+			hint = "Colocar bicicleta"
+	else:
+		# Caiaque: válido na água (rio/piscina) ou na margem próxima
+		var over_water := water_surf != -INF and ground_y <= water_surf + 0.25
+		var near_bank := _is_near_water_bank(Vector3(probe_xz.x, ground_y, probe_xz.z))
+		if blocked:
+			hint = "Local obstruído"
+		elif over_water:
+			valid = true
+			place_pos = Vector3(probe_xz.x, water_surf - 0.03, probe_xz.z)
+			hint = "Colocar caiaque"
+		elif has_ground and near_bank and ground_normal.y >= 0.65:
+			valid = true
+			place_pos = Vector3(probe_xz.x, ground_y + 0.05, probe_xz.z)
+			hint = "Colocar caiaque (margem)"
+		else:
+			hint = "Coloque o caiaque na água ou na margem"
+
+	_preview_valid = valid
+	_preview_pos = place_pos
+	_preview_yaw = _yaw
+	_preview_root.global_position = place_pos
+	_preview_root.rotation = Vector3(0.0, _preview_yaw, 0.0)
+	if _preview_mat != null:
+		_preview_mat.albedo_color = Color(0.22, 0.90, 0.45, 0.50) if valid else Color(0.95, 0.25, 0.22, 0.48)
+
+	if hint != _preview_last_hint or valid != _preview_last_valid:
+		_preview_last_hint = hint
+		_preview_last_valid = valid
+		vehicle_carry_changed.emit(_carrying_vehicle_type, valid, hint)
+
+
+func _query_water_surface_at(pos: Vector3) -> float:
+	var best := -INF
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(pos.x, pos.y + 4.0, pos.z),
+		Vector3(pos.x, pos.y - 3.0, pos.z),
+		1
+	)
+	q.collide_with_bodies = false
+	q.collide_with_areas = true
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		var col = hit.get("collider")
+		if col is Area3D and (col as Area3D).is_in_group("water"):
+			var area := col as Area3D
+			var surf_y: float = area.global_position.y + float(area.get_meta("water_surface_local_y", 0.0))
+			best = maxf(best, surf_y)
+	if _terrain != null and _terrain.data != null:
+		var th: float = _terrain.data.get_height(pos)
+		if not is_nan(th) and th < WATER_LEVEL + 0.08:
+			best = maxf(best, WATER_LEVEL)
+	return best
+
+
+func _is_near_water_bank(pos: Vector3) -> bool:
+	if _terrain == null or _terrain.data == null:
+		return false
+	var h0: float = _terrain.data.get_height(pos)
+	if is_nan(h0) or h0 > WATER_LEVEL + 1.8:
+		return false
+	for ang_idx in range(8):
+		var ang := float(ang_idx) * (TAU / 8.0)
+		var sample := pos + Vector3(cos(ang) * 5.5, 0.0, sin(ang) * 5.5)
+		var hs: float = _terrain.data.get_height(sample)
+		if not is_nan(hs) and hs < WATER_LEVEL:
+			return true
+	return false
+
+
+# ==============================================================================
+# ESPINGARDA E INTERAÇÃO CONTEXTUAL
+# ==============================================================================
+
 func equip_shotgun(equipped: bool) -> void:
 	_has_shotgun = equipped
 	if _shotgun_view != null:
@@ -208,7 +533,6 @@ func has_shotgun_equipped() -> bool:
 
 
 func set_vehicle_weapon_holstered(holstered: bool) -> void:
-	# Gancho preparado para Subetapa 5B (guardar arma ao pilotar bicicleta ou remar caiaque; manter livre na garupa)
 	_weapon_holstered_by_vehicle = holstered
 	if _shotgun_view != null:
 		_shotgun_view.set_holstered(holstered)
@@ -216,7 +540,7 @@ func set_vehicle_weapon_holstered(holstered: bool) -> void:
 
 
 func can_fire_shotgun() -> bool:
-	return _has_shotgun and _controls_enabled and not _weapon_holstered_by_vehicle
+	return _has_shotgun and _controls_enabled and not _weapon_holstered_by_vehicle and not is_carrying_vehicle()
 
 
 func _emit_shotgun_state() -> void:
@@ -225,6 +549,12 @@ func _emit_shotgun_state() -> void:
 
 func trigger_interact() -> void:
 	if not _controls_enabled:
+		return
+	if is_carrying_vehicle():
+		try_place_carried_vehicle()
+		return
+	if is_in_vehicle():
+		exit_vehicle(true)
 		return
 	if is_seated():
 		exit_bench_seat(true)
@@ -250,7 +580,7 @@ func get_head_pitch() -> float:
 
 
 func get_anim_state() -> int:
-	if is_seated():
+	if is_seated() or is_in_vehicle():
 		return AvatarHelper.AnimState.SIT
 	if _is_swimming:
 		return AvatarHelper.AnimState.SWIM
@@ -315,7 +645,10 @@ func _on_sensor_area_exited(area: Area3D) -> void:
 
 
 func _on_player_died(_cause: String, _delay: float) -> void:
-	# Ao morrer, perde a espingarda equipada e levanta de qualquer banco
+	if is_carrying_vehicle():
+		cancel_carrying_vehicle()
+	if is_in_vehicle():
+		exit_vehicle(true)
 	if is_seated():
 		exit_bench_seat(true)
 	if _has_shotgun:
@@ -325,6 +658,10 @@ func _on_player_died(_cause: String, _delay: float) -> void:
 
 
 func _on_returned_to_menu(_notice: String) -> void:
+	if is_carrying_vehicle():
+		cancel_carrying_vehicle()
+	if is_in_vehicle():
+		exit_vehicle(false)
 	if is_seated():
 		exit_bench_seat(false)
 	equip_shotgun(false)
@@ -358,27 +695,54 @@ func _unhandled_input(event: InputEvent) -> void:
 		_apply_look(-event.relative.x * mouse_sensitivity, -event.relative.y * mouse_sensitivity)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
-			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if is_carrying_vehicle():
+				cancel_carrying_vehicle()
+				get_viewport().set_input_as_handled()
+			elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			else:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif event.keycode == KEY_E:
 			trigger_interact()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_G and _has_shotgun:
-			drop_shotgun()
-			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_G:
+			if is_carrying_vehicle():
+				cancel_carrying_vehicle()
+				get_viewport().set_input_as_handled()
+			elif _has_shotgun:
+				drop_shotgun()
+				get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_SPACE and is_seated():
 			exit_bench_seat(true)
 			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.pressed:
 		if DisplayServer.is_touchscreen_available():
 			return
-		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		elif can_fire_shotgun():
-			trigger_fire_shotgun()
+		if event.button_index == MOUSE_BUTTON_RIGHT and is_carrying_vehicle():
+			cancel_carrying_vehicle()
 			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			elif is_carrying_vehicle():
+				try_place_carried_vehicle()
+				get_viewport().set_input_as_handled()
+			elif can_fire_shotgun():
+				trigger_fire_shotgun()
+				get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	# Mantém a câmera do passageiro/motorista travada no assento após o frame visual do veículo
+	if is_in_vehicle() and is_instance_valid(_active_vehicle):
+		global_position = _active_vehicle.get_seat_world_position(_active_vehicle_role)
+		if _active_vehicle_role == "passenger":
+			var cur_vyaw: float = (_active_vehicle as Node3D).rotation.y
+			var dyaw := angle_difference(_last_vehicle_yaw, cur_vyaw)
+			_last_vehicle_yaw = cur_vyaw
+			if absf(dyaw) > 0.00001:
+				_yaw = wrapf(_yaw + dyaw, -PI, PI)
+				rotation.y = _yaw
 
 
 func _physics_process(delta: float) -> void:
@@ -388,10 +752,19 @@ func _physics_process(delta: float) -> void:
 	if _fall_grace_frames > 0:
 		_fall_grace_frames -= 1
 
-	# Altura suave dos olhos (em pé vs. sentado no banco)
+	# Altura suave dos olhos (em pé, banco, bicicleta ou caiaque)
 	if _head != null:
-		var target_eye := SEATED_EYE_Y if is_seated() else STANDING_EYE_Y
+		var target_eye := STANDING_EYE_Y
+		if is_in_vehicle():
+			var is_kayak := (_active_vehicle is KayakVehicle)
+			target_eye = KAYAK_EYE_Y if is_kayak else BIKE_EYE_Y
+		elif is_seated():
+			target_eye = SEATED_EYE_Y
 		_head.position.y = lerpf(_head.position.y, target_eye, clampf(12.0 * delta, 0.0, 1.0))
+
+	if is_in_vehicle():
+		_process_vehicle_ride(delta)
+		return
 
 	if is_seated():
 		velocity = Vector3.ZERO
@@ -430,11 +803,42 @@ func _physics_process(delta: float) -> void:
 			_survival.apply_fall_impact(fall_height, impact_speed)
 
 	_update_underwater_visual()
-	_update_focused_interactable()
+	if is_carrying_vehicle():
+		_update_vehicle_preview()
+		_set_prompt("", false)
+	else:
+		_update_focused_interactable()
+
+
+func _process_vehicle_ride(delta: float) -> void:
+	if not is_instance_valid(_active_vehicle):
+		exit_vehicle(false)
+		return
+
+	if _active_vehicle_role == "driver":
+		var move_2d := _get_move_input_2d()
+		var throttle := clampf(-move_2d.y, -1.0, 1.0)
+		var steer := clampf(move_2d.x, -1.0, 1.0)
+		var prev_vyaw: float = (_active_vehicle as Node3D).rotation.y
+		_active_vehicle.drive_step(delta, throttle, steer)
+		if not is_in_vehicle() or not is_instance_valid(_active_vehicle):
+			return
+		var dyaw := angle_difference(prev_vyaw, (_active_vehicle as Node3D).rotation.y)
+		if absf(dyaw) > 0.00001:
+			_yaw = wrapf(_yaw + dyaw, -PI, PI)
+			rotation.y = _yaw
+
+	velocity = Vector3.ZERO
+	global_position = _active_vehicle.get_seat_world_position(_active_vehicle_role)
+	reset_fall_tracking(0)
+	_update_water_state()
+	_update_underwater_visual()
+	var exit_label := "Sair do caiaque" if (_active_vehicle is KayakVehicle) else "Descer da bicicleta"
+	_set_prompt(exit_label, true)
 
 
 func _update_focused_interactable() -> void:
-	if not _controls_enabled:
+	if not _controls_enabled or is_carrying_vehicle():
 		_focused_interactable = null
 		_set_prompt("", false)
 		return
@@ -469,7 +873,7 @@ func _update_focused_interactable() -> void:
 			if dist <= ia.max_distance and ia.can_interact(self):
 				candidate = ia
 
-	# 2. Fallback por proximidade + cone frontal (facilita uso no mobile e perto de mesas/bancos)
+	# 2. Fallback por proximidade + cone frontal
 	if candidate == null:
 		var best_score := -INF
 		for node in get_tree().get_nodes_in_group("interactable"):
@@ -506,7 +910,7 @@ func _set_prompt(action_text: String, active: bool) -> void:
 
 func _update_water_state() -> void:
 	_water_surface_y = _compute_water_surface_y()
-	if _water_surface_y == -INF:
+	if _water_surface_y == -INF or is_in_vehicle():
 		_is_swimming = false
 		return
 
@@ -633,6 +1037,8 @@ func add_touch_look(norm_delta: Vector2) -> void:
 func trigger_touch_jump() -> void:
 	if is_seated():
 		exit_bench_seat(true)
+		return
+	if is_in_vehicle():
 		return
 	_touch_jump_queued = true
 

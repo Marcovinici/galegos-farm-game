@@ -24,8 +24,14 @@ func _process(_delta: float) -> void:
 
 	var pos_text := " | Pos: (%.0f, %.1f, %.0f)" % [target.position.x, target.position.y, target.position.z]
 	var state_text := ""
-	if target.has_method("is_seated") and target.is_seated():
+	if target.has_method("is_in_vehicle") and target.is_in_vehicle():
+		var v = target.get_active_vehicle()
+		if v is KayakVehicle:
+			state_text = " [Caiaque]"
+		else:
+			state_text = " [Garupa]" if target.get_active_vehicle_role() == "passenger" else " [Bicicleta]"
+	elif target.has_method("is_seated") and target.is_seated():
 		state_text = " [Sentado]"
 	elif target.has_method("is_swimming") and target.is_swimming():
 		state_text = " [Nadando]"
-	text = "FPS: %d%s%s\nWASD: mover | E: interagir | Clique: atirar | Espaço: pular/subir | TAB: placar | ESC: cursor" % [fps, pos_text, state_text]
+	text = "FPS: %d%s%s\nWASD: mover | E: interagir | Clique: atirar | G: soltar | TAB: placar | ESC: cursor" % [fps, pos_text, state_text]

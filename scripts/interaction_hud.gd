@@ -17,6 +17,9 @@ var _weapon_label: Label
 
 var _prompt_text: String = ""
 var _prompt_active: bool = false
+var _carrying_type: String = ""
+var _carry_valid: bool = false
+var _carry_hint: String = ""
 var _shotgun_equipped: bool = false
 var _shotgun_can_fire: bool = false
 var _hitmarker_timer: float = 0.0
@@ -38,6 +41,8 @@ func _ready() -> void:
 			_player.shotgun_state_changed.connect(_on_shotgun_state_changed)
 		if _player.has_signal("shotgun_hit_feedback"):
 			_player.shotgun_hit_feedback.connect(_on_hit_feedback)
+		if _player.has_signal("vehicle_carry_changed"):
+			_player.vehicle_carry_changed.connect(_on_vehicle_carry_changed)
 
 
 func _process(delta: float) -> void:
@@ -48,8 +53,9 @@ func _process(delta: float) -> void:
 		_hitmarker_timer = maxf(0.0, _hitmarker_timer - delta)
 
 	if _prompt_panel != null:
-		# No mobile o botão dinâmico "Interagir" em TouchControls assume o prompt
-		_prompt_panel.visible = gameplay_on and _prompt_active and not touch_on
+		# No mobile os botões dinâmicos em TouchControls assumem o prompt
+		var show_carry := not _carrying_type.is_empty()
+		_prompt_panel.visible = gameplay_on and (_prompt_active or show_carry) and not touch_on
 	if _weapon_panel != null:
 		_weapon_panel.visible = gameplay_on and _shotgun_equipped and not touch_on
 
@@ -153,8 +159,31 @@ func _build_ui() -> void:
 func _on_prompt_changed(action_text: String, active: bool) -> void:
 	_prompt_text = action_text
 	_prompt_active = active and not action_text.is_empty()
-	if _prompt_label != null:
-		_prompt_label.text = "[E] %s" % _prompt_text if _prompt_active else ""
+	_refresh_prompt_label()
+
+
+func _on_vehicle_carry_changed(vtype: String, can_place: bool, hint_text: String) -> void:
+	_carrying_type = vtype
+	_carry_valid = can_place
+	_carry_hint = hint_text
+	_refresh_prompt_label()
+
+
+func _refresh_prompt_label() -> void:
+	if _prompt_label == null:
+		return
+	if not _carrying_type.is_empty():
+		if _carry_valid:
+			_prompt_label.text = "[E / Clique] %s  |  [G] Cancelar" % _carry_hint
+			_prompt_label.add_theme_color_override("font_color", Color(0.66, 0.98, 0.74))
+		else:
+			_prompt_label.text = "%s  |  [G] Cancelar" % _carry_hint
+			_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.62, 0.56))
+	elif _prompt_active:
+		_prompt_label.text = "[E] %s" % _prompt_text
+		_prompt_label.add_theme_color_override("font_color", Color(0.98, 0.96, 0.88))
+	else:
+		_prompt_label.text = ""
 
 
 func _on_shotgun_state_changed(equipped: bool, can_fire: bool) -> void:

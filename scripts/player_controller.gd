@@ -137,7 +137,7 @@ func set_controls_enabled(enabled: bool) -> void:
 	_touch_dive = false
 	reset_fall_tracking(3)
 	if enabled:
-		if not OS.has_feature("web") and not DisplayServer.is_touchscreen_available():
+		if not OS.has_feature("web") and not EnvironmentSkyLoader.is_mobile_profile():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		velocity = Vector3.ZERO

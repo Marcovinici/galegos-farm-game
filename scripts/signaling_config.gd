@@ -25,6 +25,9 @@ const DEFAULT_MODE := "websocket"
 ## Pode ser sobrescrito via window.GALEGOS_SIGNALING_URL ou query param ?signal=wss://...
 const WEBSOCKET_URL := "wss://galegos-farm-signaling.marcosvinicius-dev-tb.workers.dev"
 
+## URL pública da versão Web (usada ao clicar em "Copiar Link" nos apps nativos Desktop/Android)
+const PUBLIC_WEB_URL := "https://marcovinici.github.io/galegos-farm-game/"
+
 ## Alternativa Supabase Realtime Broadcast (apenas chave pública ANON, nunca service_role):
 const SUPABASE_URL := ""
 const SUPABASE_ANON_KEY := ""
@@ -111,6 +114,8 @@ static func build_share_link(room_code: String) -> String:
 		var base := _eval_web_string("window.location.origin + window.location.pathname")
 		if not base.is_empty():
 			return "%s?room=%s" % [base, room_code.uri_encode()]
+	if not PUBLIC_WEB_URL.is_empty():
+		return "%s?room=%s" % [PUBLIC_WEB_URL, room_code.uri_encode()]
 	return room_code
 
 

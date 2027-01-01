@@ -55,9 +55,17 @@ const TREE_SPECIES: Array = [
 ]
 
 var _is_mobile: bool = false
+var _grass_ma: Terrain3DMeshAsset = null
+var _bermuda_mmi: MultiMeshInstance3D = null
+var _ferns_mmi: MultiMeshInstance3D = null
+var _delineators_mmi: MultiMeshInstance3D = null
+var _tree_species_mmis: Array[MultiMeshInstance3D] = []
+var _tree_collider_entries: Array[Dictionary] = []
+var _signage_meshes: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	add_to_group("quality_responsive")
 	_is_mobile = EnvironmentSkyLoader.is_mobile_profile()
 	free_editor_textures = false
 	collision_mode = Terrain3DCollision.DYNAMIC_GAME
@@ -87,6 +95,88 @@ func _ready() -> void:
 	_setup_grass_cards()
 	_setup_gltf_foliage()
 	_setup_forest_and_riparian_trees()
+	apply_quality_mode(EnvironmentSkyLoader.get_quality_mode())
+
+
+func apply_quality_mode(mode: String) -> void:
+	var low := (mode == EnvironmentSkyLoader.QUALITY_LOW)
+
+	# 1. Grama instanciada do Terrain3D (lod0_range + distance fade)
+	if _grass_ma != null:
+		var target_lod0 := 28.0 if low else 96.0
+		var changed_lod := not is_equal_approx(_grass_ma.lod0_range, target_lod0)
+		if changed_lod:
+			_grass_ma.lod0_range = target_lod0
+		var gmat := _grass_ma.material_override as StandardMaterial3D
+		if gmat != null and gmat.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_DISABLED:
+			if low:
+				gmat.distance_fade_max_distance = 22.0
+				gmat.distance_fade_min_distance = 30.0
+			else:
+				gmat.distance_fade_max_distance = 96.0
+				gmat.distance_fade_min_distance = 128.0
+		if changed_lod and instancer != null:
+			instancer.update_mmis(0)
+
+	# 2. Folhagens 3D (grama bermuda e samambaias)
+	if _bermuda_mmi != null and is_instance_valid(_bermuda_mmi):
+		_bermuda_mmi.visibility_range_end = 34.0 if low else 75.0
+		_bermuda_mmi.visibility_range_end_margin = 6.0 if low else 14.0
+		if _bermuda_mmi.multimesh != null:
+			var total_b := _bermuda_mmi.multimesh.instance_count
+			_bermuda_mmi.multimesh.visible_instance_count = maxi(1, int(total_b * 0.42)) if low else -1
+
+	if _ferns_mmi != null and is_instance_valid(_ferns_mmi):
+		_ferns_mmi.visibility_range_end = 36.0 if low else 95.0
+		_ferns_mmi.visibility_range_end_margin = 6.0 if low else 16.0
+		if _ferns_mmi.multimesh != null:
+			var total_f := _ferns_mmi.multimesh.instance_count
+			_ferns_mmi.multimesh.visible_instance_count = maxi(1, int(total_f * 0.42)) if low else -1
+
+	# 3. Árvores 3D (MultiMesh por espécie + colisores de tronco sincronizados)
+	var tree_vis_end := 90.0 if low else 260.0
+	var tree_vis_margin := 12.0 if low else 18.0
+	var tree_shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if (low or _is_mobile) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var species_vis_limits: Array[int] = []
+	for sp_idx in range(_tree_species_mmis.size()):
+		var mmi := _tree_species_mmis[sp_idx]
+		if mmi == null or not is_instance_valid(mmi) or mmi.multimesh == null:
+			species_vis_limits.push_back(0)
+			continue
+		var total_t := mmi.multimesh.instance_count
+		var vis_t := maxi(1, int(total_t * 0.62)) if low else total_t
+		mmi.multimesh.visible_instance_count = vis_t if low else -1
+		mmi.visibility_range_end = tree_vis_end
+		mmi.visibility_range_end_margin = tree_vis_margin
+		mmi.cast_shadow = tree_shadow
+		species_vis_limits.push_back(vis_t)
+
+	for entry in _tree_collider_entries:
+		var col: CollisionShape3D = entry["shape"] as CollisionShape3D
+		if col == null or not is_instance_valid(col):
+			continue
+		var sp_idx: int = int(entry["species_idx"])
+		var inst_idx: int = int(entry["inst_idx"])
+		var limit: int = species_vis_limits[sp_idx] if sp_idx < species_vis_limits.size() else 0
+		col.disabled = low and (inst_idx >= limit)
+
+	# 4. Placas da rodovia e balizadores
+	var sign_vis := 65.0 if low else 160.0
+	var sign_shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if (low or _is_mobile) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for s_entry in _signage_meshes:
+		var smi: MeshInstance3D = s_entry["mesh"] as MeshInstance3D
+		if smi == null or not is_instance_valid(smi):
+			continue
+		smi.visibility_range_end = sign_vis
+		if bool(s_entry["allow_shadow"]):
+			smi.cast_shadow = sign_shadow
+
+	if _delineators_mmi != null and is_instance_valid(_delineators_mmi):
+		_delineators_mmi.visibility_range_end = 70.0 if low else 185.0
+		_delineators_mmi.visibility_range_end_margin = 8.0 if low else 18.0
+		if _delineators_mmi.multimesh != null:
+			var total_d := _delineators_mmi.multimesh.instance_count
+			_delineators_mmi.multimesh.visible_instance_count = maxi(1, int(total_d * 0.55)) if low else -1
 
 
 func _import_stage1_terrain() -> void:
@@ -452,6 +542,7 @@ func _setup_highway_signage() -> void:
 				post.cast_shadow = cast_mode
 				post.visibility_range_end = sign_vis
 				sign_node.add_child(post)
+				_signage_meshes.push_back({"mesh": post, "allow_shadow": true})
 
 			var board := MeshInstance3D.new()
 			board.mesh = dir_mesh
@@ -459,6 +550,7 @@ func _setup_highway_signage() -> void:
 			board.cast_shadow = cast_mode
 			board.visibility_range_end = sign_vis
 			sign_node.add_child(board)
+			_signage_meshes.push_back({"mesh": board, "allow_shadow": true})
 
 			var face := MeshInstance3D.new()
 			face.mesh = face_dir
@@ -467,6 +559,7 @@ func _setup_highway_signage() -> void:
 			face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			face.visibility_range_end = sign_vis
 			sign_node.add_child(face)
+			_signage_meshes.push_back({"mesh": face, "allow_shadow": false})
 		elif kind == "speed60":
 			var post := MeshInstance3D.new()
 			post.mesh = post_mesh
@@ -474,6 +567,7 @@ func _setup_highway_signage() -> void:
 			post.cast_shadow = cast_mode
 			post.visibility_range_end = sign_vis
 			sign_node.add_child(post)
+			_signage_meshes.push_back({"mesh": post, "allow_shadow": true})
 
 			var disc := MeshInstance3D.new()
 			disc.mesh = speed_mesh
@@ -482,6 +576,7 @@ func _setup_highway_signage() -> void:
 			disc.cast_shadow = cast_mode
 			disc.visibility_range_end = sign_vis
 			sign_node.add_child(disc)
+			_signage_meshes.push_back({"mesh": disc, "allow_shadow": true})
 
 			var face := MeshInstance3D.new()
 			face.mesh = face_speed
@@ -490,6 +585,7 @@ func _setup_highway_signage() -> void:
 			face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			face.visibility_range_end = sign_vis
 			sign_node.add_child(face)
+			_signage_meshes.push_back({"mesh": face, "allow_shadow": false})
 		else:
 			var post := MeshInstance3D.new()
 			post.mesh = post_mesh
@@ -497,6 +593,7 @@ func _setup_highway_signage() -> void:
 			post.cast_shadow = cast_mode
 			post.visibility_range_end = sign_vis
 			sign_node.add_child(post)
+			_signage_meshes.push_back({"mesh": post, "allow_shadow": true})
 
 			var plate := MeshInstance3D.new()
 			plate.mesh = square_mesh
@@ -505,6 +602,7 @@ func _setup_highway_signage() -> void:
 			plate.cast_shadow = cast_mode
 			plate.visibility_range_end = sign_vis
 			sign_node.add_child(plate)
+			_signage_meshes.push_back({"mesh": plate, "allow_shadow": true})
 
 			var face := MeshInstance3D.new()
 			face.mesh = face_warn
@@ -514,6 +612,7 @@ func _setup_highway_signage() -> void:
 			face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			face.visibility_range_end = sign_vis
 			sign_node.add_child(face)
+			_signage_meshes.push_back({"mesh": face, "allow_shadow": false})
 
 		signage_root.add_child(sign_node)
 
@@ -542,7 +641,7 @@ func _setup_highway_signage() -> void:
 		delin_mesh.size = Vector3(0.11, 0.88, 0.05)
 		var delin_mat := _make_sign_material(_build_delineator_texture())
 		delin_mesh.surface_set_material(0, delin_mat)
-		_add_multimesh_child("HighwayDelineators", delin_mesh, delin_xforms, 110.0 if _is_mobile else 185.0, false)
+		_delineators_mmi = _add_multimesh_child("HighwayDelineators", delin_mesh, delin_xforms, 110.0 if _is_mobile else 185.0, false)
 
 
 func _make_sign_material(tex: Texture2D) -> StandardMaterial3D:
@@ -704,7 +803,8 @@ func _setup_grass_cards() -> void:
 		grass_ma.density = 10.0
 		assets.set_mesh_asset(0, grass_ma)
 
-	grass_ma.lod0_range = 52.0 if _is_mobile else 96.0
+	_grass_ma = grass_ma
+	grass_ma.lod0_range = 28.0 if EnvironmentSkyLoader.is_low_quality() else 96.0
 	grass_ma.cast_shadows = RenderingServer.SHADOW_CASTING_SETTING_OFF
 
 	var mat := grass_ma.material_override as StandardMaterial3D
@@ -722,8 +822,8 @@ func _setup_grass_cards() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	var xforms: Array[Transform3D] = []
-	var half_extent: float = 95.0 if _is_mobile else 135.0
-	var step: float = 8.0 if _is_mobile else 6.0
+	var half_extent: float = 128.0
+	var step: float = 6.5
 
 	var x: float = -half_extent
 	while x <= half_extent:
@@ -760,7 +860,7 @@ func _setup_gltf_foliage() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 2026
 		var xforms: Array[Transform3D] = []
-		var count := 70 if _is_mobile else 140
+		var count := 140
 		for _i in range(count):
 			var px := rng.randf_range(-110.0, 110.0)
 			var pz := rng.randf_range(-110.0, 110.0)
@@ -778,7 +878,7 @@ func _setup_gltf_foliage() -> void:
 			var world_xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(px, h, pz))
 			xforms.push_back(world_xf * bermuda_local)
 		if not xforms.is_empty():
-			_add_multimesh_child("BermudaGrassTufts", bermuda_mesh, xforms, 42.0 if _is_mobile else 75.0, false)
+			_bermuda_mmi = _add_multimesh_child("BermudaGrassTufts", bermuda_mesh, xforms, 75.0, false)
 
 	var fern_info := _extract_mesh_and_transform(FERN_GLTF)
 	if not fern_info.is_empty():
@@ -787,7 +887,7 @@ func _setup_gltf_foliage() -> void:
 		var rng_f := RandomNumberGenerator.new()
 		rng_f.seed = 777
 		var fern_xforms: Array[Transform3D] = []
-		var fcount := 55 if _is_mobile else 110
+		var fcount := 110
 		for _i in range(fcount):
 			var px := rng_f.randf_range(-180.0, 180.0)
 			var pz := rng_f.randf_range(-180.0, 180.0)
@@ -807,7 +907,7 @@ func _setup_gltf_foliage() -> void:
 			var world_xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(px, h, pz))
 			fern_xforms.push_back(world_xf * fern_local)
 		if not fern_xforms.is_empty():
-			_add_multimesh_child("ForestFerns", fern_mesh, fern_xforms, 55.0 if _is_mobile else 95.0, false)
+			_ferns_mmi = _add_multimesh_child("ForestFerns", fern_mesh, fern_xforms, 95.0, false)
 
 
 func _setup_forest_and_riparian_trees() -> void:
@@ -827,7 +927,7 @@ func _setup_forest_and_riparian_trees() -> void:
 			"local_xform": info["transform"],
 			"scale_min": spec["scale_min"],
 			"scale_max": spec["scale_max"],
-			"xforms": [] as Array[Transform3D],
+			"items": [] as Array[Dictionary],
 		})
 
 	if loaded_species.is_empty():
@@ -836,13 +936,10 @@ func _setup_forest_and_riparian_trees() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2505
 	var placed_positions: Array[Vector2] = []
-	var trunk_collider_positions: Array[Vector3] = []
 
 	# 1. MATA CILIAR DENSA ao longo das DUAS margens do rio (_river_center_z)
-	var riparian_step := 7.2 if _is_mobile else 4.6
+	var riparian_step := 4.8
 	var bank_bands: Array[float] = [12.5, 18.5, 25.0]
-	if _is_mobile:
-		bank_bands = [13.5, 21.0]
 	var wx := -236.0
 	while wx <= 236.0:
 		var rz := _river_center_z(wx)
@@ -869,10 +966,9 @@ func _setup_forest_and_riparian_trees() -> void:
 					continue
 
 				var sp_idx := rng.randi_range(0, loaded_species.size() - 1)
-				_append_tree_instance(loaded_species[sp_idx], px, h, pz, rng, 1.05)
+				var need_col := absf(px) < 145.0 and pz > -160.0 and pz < 125.0
+				_append_tree_instance(loaded_species[sp_idx], px, h, pz, rng, 1.05, need_col)
 				placed_positions.push_back(Vector2(px, pz))
-				if absf(px) < 145.0 and pz > -160.0 and pz < 125.0:
-					trunk_collider_positions.push_back(Vector3(px, h, pz))
 		wx += riparian_step
 
 	# 2. BOSQUES E CAPÕES ESPALHADOS PELO MAPA 512x512
@@ -889,7 +985,7 @@ func _setup_forest_and_riparian_trees() -> void:
 		Vector2(-20.0, -195.0),
 		Vector2(95.0, -185.0),
 	]
-	var trees_per_grove := 11 if _is_mobile else 20
+	var trees_per_grove := 18
 	for gc in grove_centers:
 		for _k in range(trees_per_grove):
 			var angle := rng.randf_range(0.0, TAU)
@@ -911,13 +1007,12 @@ func _setup_forest_and_riparian_trees() -> void:
 				continue
 
 			var sp_idx := rng.randi_range(0, loaded_species.size() - 1)
-			_append_tree_instance(loaded_species[sp_idx], px, h, pz, rng, 1.0)
+			var need_col := absf(px) < 145.0 and pz > -160.0 and pz < 125.0
+			_append_tree_instance(loaded_species[sp_idx], px, h, pz, rng, 1.0, need_col)
 			placed_positions.push_back(Vector2(px, pz))
-			if absf(px) < 145.0 and pz > -160.0 and pz < 125.0:
-				trunk_collider_positions.push_back(Vector3(px, h, pz))
 
 	# 3. ÁRVORES ESPARSAS NAS COLINAS E PASTOS
-	var scatter_attempts := 130 if _is_mobile else 240
+	var scatter_attempts := 220
 	for _i in range(scatter_attempts):
 		var px := rng.randf_range(-225.0, 225.0)
 		var pz := rng.randf_range(-225.0, 225.0)
@@ -934,24 +1029,59 @@ func _setup_forest_and_riparian_trees() -> void:
 			continue
 
 		var sp_idx := rng.randi_range(0, loaded_species.size() - 1)
-		_append_tree_instance(loaded_species[sp_idx], px, h, pz, rng, 0.95)
+		var need_col := absf(px) < 145.0 and pz > -160.0 and pz < 125.0
+		_append_tree_instance(loaded_species[sp_idx], px, h, pz, rng, 0.95, need_col)
 		placed_positions.push_back(Vector2(px, pz))
-		if absf(px) < 145.0 and pz > -160.0 and pz < 125.0:
-			trunk_collider_positions.push_back(Vector3(px, h, pz))
 
-	# Cria apenas 3 MultiMeshInstance3D (1 por espécie -> apenas 3 draw calls!)
-	var tree_vis_end := 140.0 if _is_mobile else 260.0
-	var tree_shadows := not _is_mobile
+	# Embaralha deterministicamente cada espécie para que visible_instance_count no modo Baixa
+	# reduza a densidade de forma uniforme pelo mapa todo (e desabilite exatamente os colisores ocultos).
+	var body := StaticBody3D.new()
+	body.name = "TreeTrunkColliders"
+	var trunk_shape := CylinderShape3D.new()
+	trunk_shape.radius = 0.35
+	trunk_shape.height = 3.2
+	_tree_species_mmis.clear()
+	_tree_collider_entries.clear()
+
 	var total_trees := 0
-	for sp in loaded_species:
-		var xforms: Array[Transform3D] = sp["xforms"]
-		if not xforms.is_empty():
-			total_trees += xforms.size()
-			_add_multimesh_child("Trees_" + str(sp["name"]), sp["mesh"], xforms, tree_vis_end, tree_shadows)
+	for sp_idx in range(loaded_species.size()):
+		var sp: Dictionary = loaded_species[sp_idx]
+		var items: Array[Dictionary] = sp["items"]
+		if items.is_empty():
+			continue
+		# Fisher-Yates determinístico
+		for k in range(items.size() - 1, 0, -1):
+			var j := rng.randi_range(0, k)
+			var tmp: Dictionary = items[k]
+			items[k] = items[j]
+			items[j] = tmp
 
-	# Colisão simples (cilindro apenas no tronco) para árvores na zona central jogável
-	_setup_tree_trunk_colliders(trunk_collider_positions)
-	print("Galego's Farm: %d árvores 3D instanciadas (%d colisores de tronco)." % [total_trees, trunk_collider_positions.size()])
+		var xforms: Array[Transform3D] = []
+		xforms.resize(items.size())
+		var mmi_species_idx := _tree_species_mmis.size()
+		for idx in range(items.size()):
+			var it: Dictionary = items[idx]
+			xforms[idx] = it["xform"] as Transform3D
+			if bool(it["has_col"]):
+				var col := CollisionShape3D.new()
+				col.shape = trunk_shape
+				col.position = (it["pos"] as Vector3) + Vector3(0.0, 1.5, 0.0)
+				body.add_child(col)
+				_tree_collider_entries.push_back({
+					"shape": col,
+					"species_idx": mmi_species_idx,
+					"inst_idx": idx,
+				})
+
+		total_trees += xforms.size()
+		var tree_mmi := _add_multimesh_child("Trees_" + str(sp["name"]), sp["mesh"], xforms, 260.0, not _is_mobile)
+		_tree_species_mmis.push_back(tree_mmi)
+
+	if not _tree_collider_entries.is_empty():
+		add_child(body)
+	else:
+		body.queue_free()
+	print("Galego's Farm: %d árvores 3D instanciadas (%d colisores de tronco)." % [total_trees, _tree_collider_entries.size()])
 
 
 func _append_tree_instance(
@@ -960,7 +1090,8 @@ func _append_tree_instance(
 	h: float,
 	pz: float,
 	rng: RandomNumberGenerator,
-	size_mult: float
+	size_mult: float,
+	has_collider: bool
 ) -> void:
 	var s := rng.randf_range(sp["scale_min"], sp["scale_max"]) * size_mult
 	var sy := s * rng.randf_range(0.92, 1.12)
@@ -970,7 +1101,11 @@ func _append_tree_instance(
 	var world_basis := Basis.from_euler(Vector3(tilt_x, yaw, tilt_z)).scaled(Vector3(s, sy, s))
 	var world_xf := Transform3D(world_basis, Vector3(px, h - 0.20, pz))
 	var local_xf: Transform3D = sp["local_xform"]
-	(sp["xforms"] as Array[Transform3D]).push_back(world_xf * local_xf)
+	(sp["items"] as Array[Dictionary]).push_back({
+		"xform": world_xf * local_xf,
+		"has_col": has_collider,
+		"pos": Vector3(px, h, pz),
+	})
 
 
 func _too_close_to_tree(px: float, pz: float, placed: Array[Vector2], min_dist: float) -> bool:
@@ -1012,22 +1147,6 @@ func _prepare_tree_mesh(src_mesh: Mesh) -> Mesh:
 			mat.backlight = Color(0.24, 0.35, 0.12)
 		mesh.surface_set_material(surf_i, mat)
 	return mesh
-
-
-func _setup_tree_trunk_colliders(positions: Array[Vector3]) -> void:
-	if positions.is_empty():
-		return
-	var body := StaticBody3D.new()
-	body.name = "TreeTrunkColliders"
-	var trunk_shape := CylinderShape3D.new()
-	trunk_shape.radius = 0.35
-	trunk_shape.height = 3.2
-	for pos in positions:
-		var col := CollisionShape3D.new()
-		col.shape = trunk_shape
-		col.position = pos + Vector3(0.0, 1.5, 0.0)
-		body.add_child(col)
-	add_child(body)
 
 
 func _sanitize_mesh_normals(src_mesh: Mesh) -> Mesh:
@@ -1072,7 +1191,7 @@ func _add_multimesh_child(
 	xforms: Array[Transform3D],
 	vis_range_end: float = 0.0,
 	enable_shadows: bool = false
-) -> void:
+) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -1092,6 +1211,7 @@ func _add_multimesh_child(
 		mmi.visibility_range_end_margin = 18.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(mmi)
+	return mmi
 
 
 func _setup_placeholder_textures() -> void:

@@ -231,7 +231,9 @@ func get_player_count() -> int:
 func _can_use_webrtc() -> bool:
 	if OS.has_feature("web"):
 		return true
-	# Em Desktop, WebRTC exige a GDExtension webrtc-native (WebRTCLibPeerConnection).
+	if OS.get_cmdline_user_args().has("--force-enet"):
+		return false
+	# Em Desktop e Android nativo, WebRTC usa a GDExtension webrtc-native (WebRTCLibPeerConnection).
 	return ClassDB.class_exists("WebRTCLibPeerConnection")
 
 
@@ -538,6 +540,8 @@ func _on_rtc_session_description(type: String, sdp: String, remote_peer_id: int,
 
 
 func _on_rtc_ice_candidate(media: String, index: int, cand_name: String, remote_peer_id: int) -> void:
+	if cand_name.strip_edges().is_empty():
+		return
 	var cand_data := {"media": media, "index": index, "name": cand_name}
 	if _signaling_mode == "supabase":
 		cand_data["to"] = remote_peer_id
@@ -556,18 +560,23 @@ func _apply_remote_description(remote_peer_id: int, type: String, sdp: String) -
 	if _pending_ice.has(remote_peer_id):
 		var queued: Array = _pending_ice[remote_peer_id]
 		for c in queued:
-			conn.add_ice_candidate(str(c.get("media", "")), int(c.get("index", 0)), str(c.get("name", "")))
+			var cname := str(c.get("name", ""))
+			if not cname.strip_edges().is_empty():
+				conn.add_ice_candidate(str(c.get("media", "")), int(c.get("index", 0)), cname)
 		_pending_ice.erase(remote_peer_id)
 
 
 func _apply_remote_ice(remote_peer_id: int, cand: Dictionary) -> void:
+	var cname := str(cand.get("name", ""))
+	if cname.strip_edges().is_empty():
+		return
 	var conn: WebRTCPeerConnection = _rtc_connections.get(remote_peer_id)
 	if conn == null or not _remote_desc_set.get(remote_peer_id, false):
 		var list: Array = _pending_ice.get(remote_peer_id, [])
 		list.push_back(cand)
 		_pending_ice[remote_peer_id] = list
 		return
-	conn.add_ice_candidate(str(cand.get("media", "")), int(cand.get("index", 0)), str(cand.get("name", "")))
+	conn.add_ice_candidate(str(cand.get("media", "")), int(cand.get("index", 0)), cname)
 
 
 func _cleanup_rtc_peer(peer_id: int) -> void:

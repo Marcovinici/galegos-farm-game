@@ -2,7 +2,12 @@
 .godot/
 /android/
 *.translation
-export_presets.cfg
+
+# Credenciais e keystores de exportação (nunca versionar!)
+export_credentials.cfg
+*.keystore
+*.jks
+*.p12
 
 # Python / uv
 .venv/

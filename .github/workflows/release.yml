@@ -1,0 +1,492 @@
+# ==============================================================================
+# Workflow de Release Multiplataforma — Galego's Farm (Godot 4.8-stable)
+# ==============================================================================
+# O que este workflow faz automaticamente na nuvem (Linux ubuntu-latest):
+#   1. Baixa (e faz cache) do Godot 4.8-stable + Export Templates oficiais.
+#   2. Configura OpenJDK 17 + Android SDK já presentes no runner ubuntu-latest.
+#   3. Gera um debug.keystore efêmero (ou usa sua chave de Release via Secrets)
+#      para assinar o .apk Android sem precisar de SDK instalado no seu PC.
+#   4. Importa os recursos do projeto em modo headless (--import), registrando
+#      as GDExtensions (Terrain3D 1.1.0 + webrtc-native 1.2.2-stable).
+#   5. Exporta e empacota:
+#        - Linux x86_64   -> dist/galegos-farm-linux-x86_64.tar.gz
+#        - Windows x86_64 -> dist/galegos-farm-windows-x86_64.zip
+#        - Android arm64  -> dist/galegos-farm-android-arm64.apk
+#        - Web nothreads  -> deploy opcional na branch gh-pages (GitHub Pages)
+#   6. Salva os arquivos como Artifacts da execução e publica na aba Releases.
+# ==============================================================================
+
+name: Release Multiplataforma (Godot 4.8)
+
+on:
+  # 1) Gatilho automático: sempre que você criar e enviar uma tag começando com "v"
+  #    Exemplo no terminal:
+  #      git tag v0.6.0
+  #      git push origin v0.6.0
+  push:
+    tags:
+      - "v*"
+
+  # 2) Gatilho manual: botão "Run workflow" na aba Actions do GitHub
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag da Release (ex.: v0.6.0-rc1). Se vazio, usa build-<numero>."
+        required: false
+        default: ""
+        type: string
+      publish_release:
+        description: "Publicar os builds na aba GitHub Releases?"
+        required: false
+        default: true
+        type: boolean
+      prerelease:
+        description: "Marcar a GitHub Release como Pre-release (teste)?"
+        required: false
+        default: true
+        type: boolean
+      deploy_web:
+        description: "Também exportar Web e atualizar o GitHub Pages (gh-pages)?"
+        required: false
+        default: false
+        type: boolean
+
+# Permissões mínimas necessárias no token automático do GitHub (GITHUB_TOKEN):
+# - contents: write permite criar/atualizar GitHub Releases e fazer push na branch gh-pages.
+permissions:
+  contents: write
+
+# Evita que dois disparos simultâneos na mesma ref/tag colidam ao publicar.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Versão exata da engine usada no projeto (Godot 4.8-stable)
+  GODOT_VERSION: "4.8-stable"
+  # Atenção ao detalhe do Godot: a pasta de export templates usa PONTO ("4.8.stable"),
+  # enquanto o arquivo de download oficial usa HÍFEN ("4.8-stable").
+  GODOT_TEMPLATES_VERSION: "4.8.stable"
+
+jobs:
+  build-and-release:
+    name: Exportar Linux, Windows, Android e Web
+    runs-on: ubuntu-latest
+
+    steps:
+      # ------------------------------------------------------------------------
+      # 1. Baixar o código-fonte do repositório
+      # ------------------------------------------------------------------------
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------------------------
+      # 2. Definir metadados da execução (tag, release, pre-release, deploy Web)
+      #    Nota de segurança: passamos inputs via `env:` em vez de interpolar
+      #    diretamente no shell para evitar qualquer risco de injeção de comandos.
+      # ------------------------------------------------------------------------
+      - name: Resolver parâmetros da execução
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DEPLOY_WEB: ${{ inputs.deploy_web }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+            PUBLISH_RELEASE="true"
+            DEPLOY_WEB="true"
+            # Tags com hífen (ex.: v0.6.0-beta.1) são marcadas automaticamente como pre-release
+            if [[ "$TAG" == *-* ]]; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
+          else
+            TAG="${INPUT_RELEASE_TAG:-build-${GITHUB_RUN_NUMBER}}"
+            PUBLISH_RELEASE="${INPUT_PUBLISH_RELEASE:-true}"
+            PRERELEASE="${INPUT_PRERELEASE:-true}"
+            DEPLOY_WEB="${INPUT_DEPLOY_WEB:-false}"
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "publish_release=$PUBLISH_RELEASE"
+            echo "prerelease=$PRERELEASE"
+            echo "deploy_web=$DEPLOY_WEB"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resumo desta execução:"
+          echo "  Tag             : $TAG"
+          echo "  Publicar Release: $PUBLISH_RELEASE (pre-release=$PRERELEASE)"
+          echo "  Deploy Web      : $DEPLOY_WEB"
+
+      # ------------------------------------------------------------------------
+      # 3. Cache do binário Godot 4.8-stable + Export Templates (~1 GB)
+      #    Na 1ª execução faz download oficial; nas próximas restaura em segundos.
+      # ------------------------------------------------------------------------
+      - name: Cache do Godot 4.8-stable e Export Templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/godot-ci/4.8-stable
+            ~/.local/share/godot/export_templates/4.8.stable
+          key: godot-4.8-stable-linux-x86_64-v1
+
+      # ------------------------------------------------------------------------
+      # 4. Baixar e instalar Godot 4.8-stable + Export Templates (se não estiver em cache)
+      # ------------------------------------------------------------------------
+      - name: Instalar Godot 4.8-stable e Export Templates
+        run: |
+          set -euo pipefail
+
+          GODOT_DIR="$HOME/.cache/godot-ci/${GODOT_VERSION}"
+          GODOT_BIN="$GODOT_DIR/godot"
+          TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}"
+
+          mkdir -p "$GODOT_DIR" "$TEMPLATES_DIR"
+
+          download_with_fallback() {
+            local filename="$1"
+            local dest="$2"
+            local primary_url="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${filename}"
+            local fallback_url="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${filename}"
+
+            echo "Baixando ${filename}..."
+            if ! curl -fSL --retry 3 --retry-delay 5 "$primary_url" -o "$dest"; then
+              echo "URL primária falhou; tentando repositório godot-builds..."
+              curl -fSL --retry 3 --retry-delay 5 "$fallback_url" -o "$dest"
+            fi
+          }
+
+          # 4a) Binário headless/editor do Godot (Linux x86_64)
+          if [ ! -x "$GODOT_BIN" ]; then
+            ZIP_NAME="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            download_with_fallback "$ZIP_NAME" "/tmp/${ZIP_NAME}"
+            unzip -q -o "/tmp/${ZIP_NAME}" -d /tmp/godot-bin
+            mv "/tmp/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" "$GODOT_BIN"
+            chmod +x "$GODOT_BIN"
+            rm -rf "/tmp/${ZIP_NAME}" /tmp/godot-bin
+          else
+            echo "Godot ${GODOT_VERSION} restaurado do cache."
+          fi
+
+          # 4b) Export Templates oficiais (Linux, Windows, Android, Web)
+          if [ ! -f "$TEMPLATES_DIR/version.txt" ]; then
+            TPZ_NAME="Godot_v${GODOT_VERSION}_export_templates.tpz"
+            download_with_fallback "$TPZ_NAME" "/tmp/${TPZ_NAME}"
+            unzip -q -o "/tmp/${TPZ_NAME}" -d /tmp/godot-templates
+            cp -a /tmp/godot-templates/templates/. "$TEMPLATES_DIR/"
+            rm -rf "/tmp/${TPZ_NAME}" /tmp/godot-templates
+          else
+            echo "Export Templates ${GODOT_TEMPLATES_VERSION} restaurados do cache."
+          fi
+
+          # Adiciona o diretório do binário ao PATH para usar simplesmente `godot` nos próximos passos
+          echo "$GODOT_DIR" >> "$GITHUB_PATH"
+          "$GODOT_BIN" --version
+
+      # ------------------------------------------------------------------------
+      # 5. Configurar OpenJDK 17 (exigido pelo Godot 4 para assinar/empacotar Android)
+      # ------------------------------------------------------------------------
+      - name: Configurar OpenJDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      # ------------------------------------------------------------------------
+      # 6. Configurar Android SDK, Keystore e Editor Settings do Godot (headless)
+      #    - O runner ubuntu-latest já traz o Android SDK pré-instalado em $ANDROID_HOME.
+      #    - Se você configurar os 3 Secrets abaixo no GitHub (Settings -> Secrets -> Actions),
+      #      o workflow assina o .apk com a SUA chave permanente de Release:
+      #        * ANDROID_KEYSTORE_BASE64   (conteúdo do .keystore codificado em base64)
+      #        * ANDROID_KEYSTORE_ALIAS    (alias da chave)
+      #        * ANDROID_KEYSTORE_PASSWORD (senha da keystore/chave)
+      #    - Se os Secrets NÃO estiverem configurados, gera um debug.keystore efêmero
+      #      com `keytool` para que o .apk seja assinado e instalável já no primeiro teste!
+      # ------------------------------------------------------------------------
+      - name: Configurar Android SDK, Keystore e Editor Settings
+        env:
+          SECRET_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          # 6a) Localizar Android SDK no runner ubuntu-latest
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$ANDROID_SDK" ]; then
+            echo "Erro: Android SDK não encontrado em $ANDROID_SDK" >&2
+            exit 1
+          fi
+
+          # Garante que exista pelo menos um build-tools com apksigner executável
+          # (evita o erro clássico: "All 'apksigner' tools failed to execute")
+          if ! ls "$ANDROID_SDK"/build-tools/*/apksigner >/dev/null 2>&1; then
+            echo "Instalando Android SDK build-tools;34.0.0 e platform-tools..."
+            yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;34.0.0" >/dev/null
+          fi
+          chmod +x "$ANDROID_SDK"/build-tools/*/apksigner "$ANDROID_SDK"/build-tools/*/zipalign 2>/dev/null || true
+
+          echo "Android SDK: $ANDROID_SDK"
+          echo "Java SDK   : $JAVA_HOME"
+
+          # 6b) Preparar Keystore (Secrets permanentes OU debug.keystore efêmero)
+          if [ -n "$SECRET_KEYSTORE_BASE64" ] && [ -n "$SECRET_KEYSTORE_ALIAS" ] && [ -n "$SECRET_KEYSTORE_PASSWORD" ]; then
+            KEYSTORE_PATH="/tmp/galegos-release.keystore"
+            printf '%s' "$SECRET_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            KEYSTORE_USER="$SECRET_KEYSTORE_ALIAS"
+            KEYSTORE_PASS="$SECRET_KEYSTORE_PASSWORD"
+            echo "Assinatura Android: usando chave permanente via GitHub Secrets."
+          else
+            KEYSTORE_PATH="/tmp/debug.keystore"
+            KEYSTORE_USER="androiddebugkey"
+            KEYSTORE_PASS="android"
+            rm -f "$KEYSTORE_PATH"
+            keytool -genkeypair \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -alias "$KEYSTORE_USER" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$KEYSTORE_PASS" \
+              -keypass "$KEYSTORE_PASS" \
+              -dname "CN=Galegos Farm CI,O=Galegos Farm,C=BR"
+            echo "Assinatura Android: usando debug.keystore efêmero gerado automaticamente."
+          fi
+
+          # 6c) Gravar configurações no editor_settings do Godot (modo headless não tem GUI)
+          #     Gravamos tanto editor_settings-4.8.tres quanto editor_settings-4.tres
+          #     para garantir compatibilidade total com o nome esperado pela engine.
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_SDK}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${KEYSTORE_PATH}"
+          export/android/debug_keystore_user = "${KEYSTORE_USER}"
+          export/android/debug_keystore_pass = "${KEYSTORE_PASS}"
+          EOF
+          cp "$HOME/.config/godot/editor_settings-4.8.tres" "$HOME/.config/godot/editor_settings-4.tres"
+
+          # 6d) Exportar variáveis de ambiente oficiais do Godot para assinatura headless
+          #     Assim o `--export-release "Android"` usa a keystore configurada acima sem
+          #     precisar salvar nenhuma senha ou caminho em export_presets.cfg!
+          {
+            echo "ANDROID_HOME=${ANDROID_SDK}"
+            echo "ANDROID_SDK_ROOT=${ANDROID_SDK}"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=${KEYSTORE_PATH}"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=${KEYSTORE_USER}"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=${KEYSTORE_PASS}"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=${KEYSTORE_PATH}"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=${KEYSTORE_USER}"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${KEYSTORE_PASS}"
+          } >> "$GITHUB_ENV"
+
+      # ------------------------------------------------------------------------
+      # 7. Importar assets e registrar GDExtensions (.godot/ não é versionado no Git)
+      #    Sem este passo, um checkout limpo pode falhar ao exportar texturas
+      #    comprimidas (S3TC/BPTC + ETC2/ASTC) ou extensões nativas (Terrain3D/WebRTC).
+      # ------------------------------------------------------------------------
+      - name: Importar recursos do projeto (headless)
+        run: |
+          set -euo pipefail
+          mkdir -p build dist
+          touch build/.gdignore
+
+          godot --headless --path . --import
+
+          echo "GDExtensions registradas em .godot/extension_list.cfg:"
+          cat .godot/extension_list.cfg
+
+      # ------------------------------------------------------------------------
+      # 8. Exportar e empacotar Linux x86_64 (.tar.gz)
+      # ------------------------------------------------------------------------
+      - name: Exportar Linux (x86_64)
+        run: |
+          set -euo pipefail
+          rm -rf build/linux
+          mkdir -p build/linux
+
+          godot --headless --path . --export-release "Linux" build/linux/galegos_farm.x86_64
+          rm -f build/linux/*.import
+          chmod +x build/linux/galegos_farm.x86_64
+
+          # Validação de integridade: executável + .pck + bibliotecas GDExtension
+          for required in \
+            build/linux/galegos_farm.x86_64 \
+            build/linux/galegos_farm.pck \
+            build/linux/libterrain.linux.release.x86_64.so \
+            build/linux/libwebrtc_native.linux.template_release.x86_64.so; do
+            if [ ! -s "$required" ]; then
+              echo "Erro: arquivo esperado ausente no build Linux: $required" >&2
+              ls -la build/linux/
+              exit 1
+            fi
+          done
+
+          # Empacota dentro de uma pasta raiz limpa (galegos-farm-linux/)
+          rm -rf /tmp/pkg-linux
+          mkdir -p /tmp/pkg-linux/galegos-farm-linux
+          cp -a build/linux/. /tmp/pkg-linux/galegos-farm-linux/
+          tar -czf dist/galegos-farm-linux-x86_64.tar.gz -C /tmp/pkg-linux galegos-farm-linux
+          rm -rf /tmp/pkg-linux
+
+          ls -lh dist/galegos-farm-linux-x86_64.tar.gz
+
+      # ------------------------------------------------------------------------
+      # 9. Exportar e empacotar Windows Desktop x86_64 (.zip)
+      # ------------------------------------------------------------------------
+      - name: Exportar Windows Desktop (x86_64)
+        run: |
+          set -euo pipefail
+          rm -rf build/windows
+          mkdir -p build/windows
+
+          godot --headless --path . --export-release "Windows Desktop" build/windows/galegos_farm.exe
+          rm -f build/windows/*.import
+
+          # Validação de integridade: .exe + .pck + DLLs do Terrain3D e webrtc-native
+          for required in \
+            build/windows/galegos_farm.exe \
+            build/windows/galegos_farm.pck \
+            build/windows/libterrain.windows.release.x86_64.dll \
+            build/windows/libwebrtc_native.windows.template_release.x86_64.dll; do
+            if [ ! -s "$required" ]; then
+              echo "Erro: arquivo esperado ausente no build Windows: $required" >&2
+              ls -la build/windows/
+              exit 1
+            fi
+          done
+
+          # Empacota dentro de uma pasta raiz limpa (galegos-farm-windows/)
+          rm -rf /tmp/pkg-windows
+          mkdir -p /tmp/pkg-windows/galegos-farm-windows
+          cp -a build/windows/. /tmp/pkg-windows/galegos-farm-windows/
+          (cd /tmp/pkg-windows && zip -q -r "$GITHUB_WORKSPACE/dist/galegos-farm-windows-x86_64.zip" galegos-farm-windows)
+          rm -rf /tmp/pkg-windows
+
+          ls -lh dist/galegos-farm-windows-x86_64.zip
+
+      # ------------------------------------------------------------------------
+      # 10. Exportar e validar Android arm64-v8a (.apk)
+      # ------------------------------------------------------------------------
+      - name: Exportar Android (arm64-v8a APK)
+        run: |
+          set -euo pipefail
+          rm -rf build/android
+          mkdir -p build/android
+
+          godot --headless --path . --export-release "Android" build/android/galegos_farm.apk
+
+          APK_PATH="build/android/galegos_farm.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "Erro: APK Android não foi gerado em $APK_PATH" >&2
+            exit 1
+          fi
+
+          # Valida que as duas bibliotecas nativas arm64 foram empacotadas no APK
+          echo "Verificando bibliotecas nativas dentro do APK..."
+          APK_CONTENTS="$(unzip -l "$APK_PATH")"
+          echo "$APK_CONTENTS" | grep -E "libterrain|libwebrtc_native"
+          for so_name in \
+            "libterrain.android.release.arm64.so" \
+            "libwebrtc_native.android.template_release.arm64.so"; do
+            if ! echo "$APK_CONTENTS" | grep -q "$so_name"; then
+              echo "Erro: biblioteca nativa ausente no APK: $so_name" >&2
+              exit 1
+            fi
+          done
+
+          # Valida a assinatura digital do APK com o apksigner do Android SDK
+          APKSIGNER="$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          echo "Verificando assinatura com: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK_PATH"
+
+          cp "$APK_PATH" dist/galegos-farm-android-arm64.apk
+          ls -lh dist/galegos-farm-android-arm64.apk
+
+      # ------------------------------------------------------------------------
+      # 11. Exportar versão Web (nothreads) — apenas quando deploy_web == true
+      # ------------------------------------------------------------------------
+      - name: Exportar Web (nothreads)
+        if: steps.meta.outputs.deploy_web == 'true'
+        run: |
+          set -euo pipefail
+          rm -rf build/web
+          mkdir -p build/web
+
+          godot --headless --path . --export-release "Web" build/web/index.html
+          rm -f build/web/*.import
+
+          for required in \
+            build/web/index.html \
+            build/web/index.pck \
+            build/web/libterrain.web.release.wasm32.nothreads.wasm; do
+            if [ ! -s "$required" ]; then
+              echo "Erro: arquivo esperado ausente no build Web: $required" >&2
+              ls -la build/web/
+              exit 1
+            fi
+          done
+
+          ls -lh build/web/
+
+      # ------------------------------------------------------------------------
+      # 12. Atualizar GitHub Pages (branch gh-pages) — apenas quando deploy_web == true
+      #     Usa force_orphan: true, mantendo o mesmo padrão limpo do tools/deploy_web.py
+      # ------------------------------------------------------------------------
+      - name: Publicar Web no GitHub Pages (gh-pages)
+        if: steps.meta.outputs.deploy_web == 'true'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./build/web
+          force_orphan: true
+          commit_message: "Deploy Web build (${{ steps.meta.outputs.tag }})"
+
+      # ------------------------------------------------------------------------
+      # 13. Gerar arquivo de checksums SHA-256 dos pacotes gerados
+      # ------------------------------------------------------------------------
+      - name: Gerar SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum galegos-farm-* > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      # ------------------------------------------------------------------------
+      # 14. Salvar Artifacts na execução do GitHub Actions (sempre disponível por 14 dias)
+      #     Útil mesmo se você rodar um teste com publish_release = false.
+      # ------------------------------------------------------------------------
+      - name: Salvar Artifacts do workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: galegos-farm-${{ steps.meta.outputs.tag }}
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+      # ------------------------------------------------------------------------
+      # 15. Publicar na aba GitHub Releases (Linux .tar.gz, Windows .zip, Android .apk)
+      # ------------------------------------------------------------------------
+      - name: Publicar GitHub Release
+        if: steps.meta.outputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Galego's Farm ${{ steps.meta.outputs.tag }}"
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            dist/galegos-farm-linux-x86_64.tar.gz
+            dist/galegos-farm-windows-x86_64.zip
+            dist/galegos-farm-android-arm64.apk
+            dist/SHA256SUMS.txt

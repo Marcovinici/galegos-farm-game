@@ -1,26 +1,27 @@
 extends Node3D
-## Otimiza props, móveis e cercas das construções com perfil adaptativo Desktop vs. Mobile:
-## - Desktop: maior alcance de visibilidade e sombras limpas nas estruturas principais
-## - Mobile: alcance reduzido e sombras desativadas em props/cercas/móveis
+## Otimiza props, móveis e cercas das construções com adaptação dinâmica de qualidade ("low" / "normal"):
+## - Normal: maior alcance de visibilidade e sombras limpas nas estruturas principais
+## - Baixa: alcance reduzido (~35m) e sombras desativadas em props/cercas/móveis
 ## - Sanitiza normal_enabled nos materiais importados (.gltf) para evitar listras/artefatos
 ##   de normal map do Godot 4.8 em GL Compatibility (WebGL2), mantendo compartilhamento de materiais
 ## - Aplica variação simples de reboco na CasaProxima2.
 
-const PROP_VISIBILITY_DESKTOP := 95.0
-const PROP_VISIBILITY_MOBILE := 48.0
+const PROP_VISIBILITY_NORMAL := 95.0
+const PROP_VISIBILITY_LOW := 35.0
 const ALT_PLASTER_MAT := "res://assets/materials/mat_reboco_bege.tres"
 
 var _sanitized_mat_cache: Dictionary = {}
+var _tracked_props: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	var mobile := EnvironmentSkyLoader.is_mobile_profile()
-	var prop_vis := PROP_VISIBILITY_MOBILE if mobile else PROP_VISIBILITY_DESKTOP
+	add_to_group("quality_responsive")
+	_tracked_props.clear()
 
 	for building in get_children():
 		for child in building.get_children():
 			if child.name == "Props" or child.name == "Fences":
-				_optimize_prop_subtree(child, prop_vis, mobile, child.name == "Fences")
+				_collect_and_sanitize_props(child, child.name == "Fences")
 			elif child.name == "Structure":
 				_configure_structure_shadows(child)
 
@@ -34,8 +35,27 @@ func _ready() -> void:
 					if n.begins_with("Wall") or n.begins_with("Win") or n.begins_with("Door") or n.begins_with("Inner") or n.begins_with("PorchParapet"):
 						(child as MeshInstance3D).material_override = alt_mat
 
+	apply_quality_mode(EnvironmentSkyLoader.get_quality_mode())
+
 	# Registra objetos interativos da Subetapa 5A (bancos, churrasqueira e espingarda na casa da capela)
 	WorldInteractions.setup_for_buildings(self)
+
+
+func apply_quality_mode(mode: String) -> void:
+	var low := (mode == EnvironmentSkyLoader.QUALITY_LOW)
+	var mobile := EnvironmentSkyLoader.is_mobile_profile()
+	var vis_end := PROP_VISIBILITY_LOW if low else PROP_VISIBILITY_NORMAL
+	var vis_margin := 6.0 if low else 10.0
+
+	for entry in _tracked_props:
+		var gi: GeometryInstance3D = entry["node"] as GeometryInstance3D
+		if gi == null or not is_instance_valid(gi):
+			continue
+		var allow_shadow: bool = bool(entry["allow_shadow"]) and not low and not mobile
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if allow_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gi.visibility_range_end = vis_end
+		gi.visibility_range_end_margin = vis_margin
+		gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 func _configure_structure_shadows(node: Node) -> void:
@@ -47,29 +67,22 @@ func _configure_structure_shadows(node: Node) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
-func _optimize_prop_subtree(node: Node, vis_end: float, mobile: bool, is_fence: bool) -> void:
-	# Em GL Compatibility (WebGL2), sombras em móveis internos multi-malha (ex.: fogão com 19 sub-malhas)
-	# multiplicam draw calls nos splits de sombra; mantemos sombras nas estruturas principais, árvores e placas.
-	var disable_shadow := true
-	if not mobile and not is_fence and (node.name.contains("PicnicTable") or node.name.contains("AltarTable")):
-		disable_shadow = false
-	_apply_prop_settings(node, vis_end, disable_shadow)
+func _collect_and_sanitize_props(node: Node, is_fence: bool) -> void:
+	var allow_shadow := (not is_fence) and (node.name.contains("PicnicTable") or node.name.contains("AltarTable"))
+	_register_prop_subtree(node, allow_shadow)
 
 
-func _apply_prop_settings(node: Node, vis_end: float, disable_shadow: bool) -> void:
+func _register_prop_subtree(node: Node, allow_shadow: bool) -> void:
+	var node_allow_shadow := allow_shadow or node.name.contains("PicnicTable") or node.name.contains("AltarTable")
 	if node is GeometryInstance3D:
-		var gi := node as GeometryInstance3D
-		if disable_shadow:
-			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		else:
-			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		gi.visibility_range_end = vis_end
-		gi.visibility_range_end_margin = 10.0
-		gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		_tracked_props.push_back({
+			"node": node as GeometryInstance3D,
+			"allow_shadow": node_allow_shadow,
+		})
 	if node is MeshInstance3D:
 		_sanitize_gl_compat_materials(node as MeshInstance3D)
 	for child in node.get_children():
-		_apply_prop_settings(child, vis_end, disable_shadow)
+		_register_prop_subtree(child, node_allow_shadow)
 
 
 func _sanitize_gl_compat_materials(mi: MeshInstance3D) -> void:

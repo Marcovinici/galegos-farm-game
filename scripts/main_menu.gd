@@ -6,8 +6,10 @@ extends Control
 const PREFS_PATH := "user://player_prefs.cfg"
 
 @export var network_manager_path: NodePath = NodePath("../../NetworkManager")
+@export var room_hud_path: NodePath = NodePath("../RoomHUD")
 
 var _net: NetworkManager = null
+var _room_hud: Node = null
 var _nick_edit: LineEdit
 var _code_edit: LineEdit
 var _signal_edit: LineEdit
@@ -16,13 +18,20 @@ var _status_label: Label
 var _solo_btn: Button
 var _create_btn: Button
 var _join_btn: Button
+var _quality_btn: Button
+var _quit_btn: Button
+var _quit_confirm_wrap: Control
 
 
 func _ready() -> void:
+	add_to_group("quality_responsive")
+	# Evita fechar o app acidentalmente ao apertar Voltar no Android
+	get_tree().set_quit_on_go_back(false)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 	_net = get_node_or_null(network_manager_path) as NetworkManager
+	_room_hud = get_node_or_null(room_hud_path)
 	_build_ui()
 	_load_saved_nickname()
 	SignalingConfig.prewarm_signaling_endpoint()
@@ -141,6 +150,23 @@ func _build_ui() -> void:
 	_join_btn.pressed.connect(_on_join_pressed)
 	join_row.add_child(_join_btn)
 
+	var sep3 := HSeparator.new()
+	vbox.add_child(sep3)
+
+	_quality_btn = _make_button("", Color(0.22, 0.34, 0.44))
+	_quality_btn.custom_minimum_size = Vector2(0, 38)
+	_quality_btn.add_theme_font_size_override("font_size", 14)
+	_quality_btn.pressed.connect(_on_quality_pressed)
+	vbox.add_child(_quality_btn)
+	apply_quality_mode(EnvironmentSkyLoader.get_quality_mode())
+
+	if not OS.has_feature("web"):
+		_quit_btn = _make_button("Sair do Jogo", Color(0.58, 0.20, 0.20))
+		_quit_btn.custom_minimum_size = Vector2(0, 38)
+		_quit_btn.add_theme_font_size_override("font_size", 14)
+		_quit_btn.pressed.connect(_on_quit_pressed)
+		vbox.add_child(_quit_btn)
+
 	# Opção discreta para informar servidor WebSocket customizado (útil para testes sem rebuild)
 	var adv_btn := LinkButton.new()
 	adv_btn.text = "Configurar servidor de signaling (opcional)"
@@ -159,6 +185,93 @@ func _build_ui() -> void:
 	_signal_box.add_child(_signal_edit)
 
 	adv_btn.pressed.connect(func() -> void: _signal_box.visible = not _signal_box.visible)
+
+	# Diálogo de confirmação para o gesto/botão Voltar no Android (evita fechar acidentalmente)
+	_build_quit_confirm_overlay()
+
+
+func _build_quit_confirm_overlay() -> void:
+	_quit_confirm_wrap = Control.new()
+	_quit_confirm_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_quit_confirm_wrap.mouse_filter = Control.MOUSE_FILTER_STOP
+	_quit_confirm_wrap.visible = false
+	add_child(_quit_confirm_wrap)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_quit_confirm_wrap.add_child(dim)
+
+	var c_center := CenterContainer.new()
+	c_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_quit_confirm_wrap.add_child(c_center)
+
+	var confirm_panel := PanelContainer.new()
+	confirm_panel.custom_minimum_size = Vector2(310, 0)
+	var cstyle := StyleBoxFlat.new()
+	cstyle.bg_color = Color(0.08, 0.11, 0.15, 0.96)
+	cstyle.border_color = Color(0.88, 0.84, 0.72, 0.45)
+	cstyle.set_border_width_all(2)
+	cstyle.set_corner_radius_all(12)
+	cstyle.content_margin_left = 20
+	cstyle.content_margin_right = 20
+	cstyle.content_margin_top = 18
+	cstyle.content_margin_bottom = 18
+	confirm_panel.add_theme_stylebox_override("panel", cstyle)
+	c_center.add_child(confirm_panel)
+
+	var cvbox := VBoxContainer.new()
+	cvbox.add_theme_constant_override("separation", 12)
+	confirm_panel.add_child(cvbox)
+
+	var msg := Label.new()
+	msg.text = "Deseja sair do Galego's Farm?"
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg.add_theme_font_size_override("font_size", 17)
+	msg.add_theme_color_override("font_color", Color(0.98, 0.96, 0.90))
+	cvbox.add_child(msg)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	cvbox.add_child(row)
+
+	var cancel_btn := _make_button("Cancelar", Color(0.28, 0.34, 0.42))
+	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel_btn.custom_minimum_size = Vector2(0, 40)
+	cancel_btn.add_theme_font_size_override("font_size", 14)
+	cancel_btn.pressed.connect(func() -> void: _quit_confirm_wrap.visible = false)
+	row.add_child(cancel_btn)
+
+	var ok_btn := _make_button("Sair", Color(0.66, 0.22, 0.20))
+	ok_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ok_btn.custom_minimum_size = Vector2(0, 40)
+	ok_btn.add_theme_font_size_override("font_size", 14)
+	ok_btn.pressed.connect(_on_quit_pressed)
+	row.add_child(ok_btn)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_android_back_request()
+
+
+func _handle_android_back_request() -> void:
+	if not visible:
+		# Durante a partida, botão Voltar abre/fecha o Placar (com acesso a Qualidade e Sair para o Menu)
+		if _room_hud != null and _room_hud.has_method("is_scoreboard_open") and _room_hud.has_method("set_scoreboard_open"):
+			var is_open: bool = _room_hud.is_scoreboard_open()
+			_room_hud.set_scoreboard_open(not is_open)
+		return
+	# No menu inicial, pede confirmação antes de fechar o app
+	if _quit_confirm_wrap != null:
+		_quit_confirm_wrap.visible = not _quit_confirm_wrap.visible
+
+
+func _on_quit_pressed() -> void:
+	if _net != null:
+		_net.leave_to_menu("")
+	get_tree().quit()
 
 
 func _make_button(label_text: String, bg: Color) -> Button:
@@ -223,6 +336,28 @@ func _on_join_pressed() -> void:
 	_set_buttons_disabled(true)
 	_set_status("Conectando à sala %s..." % code, Color(0.65, 0.88, 1.0))
 	_net.join_room(code, _nick_edit.text, _signal_edit.text)
+
+
+func _on_quality_pressed() -> void:
+	EnvironmentSkyLoader.toggle_quality_mode()
+
+
+func apply_quality_mode(mode: String) -> void:
+	if _quality_btn == null:
+		return
+	var is_low := (mode == EnvironmentSkyLoader.QUALITY_LOW)
+	_quality_btn.text = "Qualidade: %s" % EnvironmentSkyLoader.get_quality_label(mode)
+	var bg := Color(0.20, 0.44, 0.36) if is_low else Color(0.24, 0.34, 0.48)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = bg
+	normal.set_corner_radius_all(8)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = bg.lightened(0.12)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = bg.darkened(0.15)
+	_quality_btn.add_theme_stylebox_override("normal", normal)
+	_quality_btn.add_theme_stylebox_override("hover", hover)
+	_quality_btn.add_theme_stylebox_override("pressed", pressed)
 
 
 func _on_status_changed(message: String) -> void:

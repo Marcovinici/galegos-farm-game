@@ -46,11 +46,12 @@ var _attached_role: String = ""
 
 
 func _ready() -> void:
+	add_to_group("quality_responsive")
 	# Executa depois da interpolação dos veículos (priority 0) para colar 100% no assento sem atraso
 	process_priority = 30
 	process_physics_priority = 30
-	var mobile := EnvironmentSkyLoader.is_mobile_profile()
-	var vis_end := 110.0 if mobile else 200.0
+	var low := EnvironmentSkyLoader.is_low_quality()
+	var vis_end := 95.0 if low else 200.0
 	_use_static_cache = AvatarHelper.should_use_static_pose_cache() and not AvatarHelper.is_static_pose_cache_failed()
 
 	if _use_static_cache:
@@ -67,7 +68,7 @@ func _ready() -> void:
 		_avatar_pivot.add_child(_static_mesh_inst)
 		_apply_static_pose_mesh()
 	else:
-		_anim_player = AvatarHelper.configure_avatar_instance(_avatar_model, not mobile, vis_end)
+		_anim_player = AvatarHelper.configure_avatar_instance(_avatar_model, not low, vis_end)
 		_skeleton = AvatarHelper._find_skeleton(_avatar_model)
 		if _anim_player != null:
 			# Controle manual para aplicar IK de sentado/espingarda logo após cada avanço sem flicker
@@ -81,11 +82,33 @@ func _ready() -> void:
 	_hitboxes_root = _avatar_pivot.get_node_or_null("Hitboxes") as Node3D
 
 	if _name_label != null:
-		_name_label.visibility_range_end = 55.0 if mobile else 90.0
+		_name_label.visibility_range_end = 48.0 if low else 90.0
 		_name_label.visibility_range_end_margin = 0.0
 		_name_label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	_refresh_name_label()
 	_play_anim_for_state(AvatarHelper.AnimState.IDLE)
+
+
+func apply_quality_mode(mode: String) -> void:
+	var low := (mode == EnvironmentSkyLoader.QUALITY_LOW)
+	var vis_end := 95.0 if low else 200.0
+	if _static_mesh_inst != null and is_instance_valid(_static_mesh_inst):
+		_static_mesh_inst.visibility_range_end = vis_end
+	elif _avatar_model != null and is_instance_valid(_avatar_model):
+		_update_avatar_vis_recursive(_avatar_model, vis_end, not low)
+	if _remote_shotgun != null and is_instance_valid(_remote_shotgun):
+		_configure_remote_gun_meshes(_remote_shotgun, vis_end)
+	if _name_label != null and is_instance_valid(_name_label):
+		_name_label.visibility_range_end = 48.0 if low else 90.0
+
+
+func _update_avatar_vis_recursive(node: Node, vis_end: float, allow_shadow: bool) -> void:
+	if node is GeometryInstance3D:
+		var gi := node as GeometryInstance3D
+		gi.visibility_range_end = vis_end
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if allow_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in node.get_children():
+		_update_avatar_vis_recursive(c, vis_end, allow_shadow)
 
 
 func setup(p_peer_id: int, p_nickname: String, spawn_pos: Vector3, p_level: int = 1, p_alive: bool = true, p_has_shotgun: bool = false) -> void:

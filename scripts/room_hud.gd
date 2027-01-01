@@ -10,6 +10,7 @@ var _net: NetworkManager = null
 var _panel: PanelContainer
 var _info_label: Label
 var _scoreboard_btn: Button
+var _hud_quality_btn: Button
 var _copy_code_btn: Button
 var _copy_link_btn: Button
 var _leave_btn: Button
@@ -19,6 +20,7 @@ var _scoreboard_wrap: CenterContainer
 var _scoreboard_panel: PanelContainer
 var _scoreboard_title: Label
 var _scoreboard_rows: VBoxContainer
+var _scoreboard_quality_btn: Button
 var _scoreboard_open: bool = false
 
 var _room_code: String = ""
@@ -29,12 +31,14 @@ var _max_players: int = SignalingConfig.MAX_PLAYERS
 
 
 func _ready() -> void:
+	add_to_group("quality_responsive")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 
 	_net = get_node_or_null(network_manager_path) as NetworkManager
 	_build_ui()
+	apply_quality_mode(EnvironmentSkyLoader.get_quality_mode())
 
 	if _net != null:
 		_net.room_entered.connect(_on_room_entered)
@@ -127,6 +131,10 @@ func _build_ui() -> void:
 	_scoreboard_btn.pressed.connect(_on_scoreboard_pressed)
 	btn_row.add_child(_scoreboard_btn)
 
+	_hud_quality_btn = _make_small_btn("Qualidade: Baixa", Color(0.20, 0.44, 0.36))
+	_hud_quality_btn.pressed.connect(_on_quality_pressed)
+	btn_row.add_child(_hud_quality_btn)
+
 	_copy_code_btn = _make_small_btn("Copiar Código", Color(0.20, 0.44, 0.68))
 	_copy_code_btn.pressed.connect(_on_copy_code_pressed)
 	btn_row.add_child(_copy_code_btn)
@@ -200,6 +208,14 @@ func _build_ui() -> void:
 	_scoreboard_rows.add_theme_constant_override("separation", 5)
 	sb_vbox.add_child(_scoreboard_rows)
 
+	sb_vbox.add_child(HSeparator.new())
+
+	_scoreboard_quality_btn = _make_small_btn("Qualidade: Baixa", Color(0.20, 0.44, 0.36))
+	_scoreboard_quality_btn.custom_minimum_size = Vector2(0, 36)
+	_scoreboard_quality_btn.add_theme_font_size_override("font_size", 13)
+	_scoreboard_quality_btn.pressed.connect(_on_quality_pressed)
+	sb_vbox.add_child(_scoreboard_quality_btn)
+
 	var hint := Label.new()
 	hint.text = "Toque em Placar para fechar" if EnvironmentSkyLoader.is_mobile_profile() else "Pressione TAB para abrir/fechar"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -271,17 +287,42 @@ func _make_small_btn(text_str: String, bg: Color) -> Button:
 func _refresh_label() -> void:
 	if _room_code.is_empty():
 		_info_label.text = "Modo Solo"
+		_hud_quality_btn.visible = true
 		_copy_code_btn.visible = false
 		_copy_link_btn.visible = false
-		_panel.offset_left = -210.0
+		_panel.offset_left = -316.0
 	else:
 		var role := "Host" if _is_host else "Cliente"
 		_info_label.text = "Sala: %s (%d/%d) • %s [%s]" % [
 			_room_code, _player_count, _max_players, role, _transport
 		]
+		# No multiplayer, o seletor fica dentro do Placar para não apertar a barra superior no mobile
+		_hud_quality_btn.visible = false
 		_copy_code_btn.visible = true
 		_copy_link_btn.visible = true
 		_panel.offset_left = -396.0
+
+
+func _on_quality_pressed() -> void:
+	EnvironmentSkyLoader.toggle_quality_mode()
+
+
+func apply_quality_mode(mode: String) -> void:
+	var label_txt := "Qualidade: %s" % EnvironmentSkyLoader.get_quality_label(mode)
+	var is_low := (mode == EnvironmentSkyLoader.QUALITY_LOW)
+	var bg := Color(0.20, 0.44, 0.36) if is_low else Color(0.24, 0.34, 0.48)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = bg
+	normal.set_corner_radius_all(6)
+	normal.content_margin_left = 8
+	normal.content_margin_right = 8
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = bg.lightened(0.12)
+	for btn in [_hud_quality_btn, _scoreboard_quality_btn]:
+		if btn != null:
+			btn.text = label_txt
+			btn.add_theme_stylebox_override("normal", normal)
+			btn.add_theme_stylebox_override("hover", hover)
 
 
 func _on_room_entered(code: String, p_is_host: bool, transport: String) -> void:

@@ -78,7 +78,7 @@ jobs:
       # 1. Baixar o código-fonte do repositório
       # ------------------------------------------------------------------------
       - name: Checkout do repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # ------------------------------------------------------------------------
       # 2. Definir metadados da execução (tag, release, pre-release, deploy Web)
@@ -129,7 +129,7 @@ jobs:
       # ------------------------------------------------------------------------
       - name: Cache do Godot 4.8-stable e Export Templates
         id: godot-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cache/godot-ci/4.8-stable
@@ -193,7 +193,7 @@ jobs:
       # 5. Configurar OpenJDK 17 (exigido pelo Godot 4 para assinar/empacotar Android)
       # ------------------------------------------------------------------------
       - name: Configurar OpenJDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
@@ -467,7 +467,7 @@ jobs:
       #     Útil mesmo se você rodar um teste com publish_release = false.
       # ------------------------------------------------------------------------
       - name: Salvar Artifacts do workflow
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: galegos-farm-${{ steps.meta.outputs.tag }}
           path: dist/*
@@ -479,7 +479,7 @@ jobs:
       # ------------------------------------------------------------------------
       - name: Publicar GitHub Release
         if: steps.meta.outputs.publish_release == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Galego's Farm ${{ steps.meta.outputs.tag }}"
